@@ -1,0 +1,96 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;background:#070d15;font-family:-apple-system,"PingFang SC",sans-serif}
+.row{display:flex;align-items:center}
+.lab{width:250px;padding:0 24px;color:#9fd8ef;font-size:24px;line-height:1.5}
+.lab b{display:block;color:#eafcff;font-size:31px;letter-spacing:1px;margin-bottom:10px}
+.lab i{display:block;color:#7f9dae;font-size:18px;font-style:normal;margin-top:6px}
+.cell{position:relative}
+.cell canvas{display:block}
+.tag{position:absolute;left:0;bottom:8px;width:100%;text-align:center;color:#7fb6cd;font-size:19px;letter-spacing:3px}
+</style></head><body><div id="wrap"></div>
+<script>
+var CV=330, S=140;
+function rgbOf(hex){hex=hex.replace('#','');return parseInt(hex.substr(0,2),16)+','+parseInt(hex.substr(2,2),16)+','+parseInt(hex.substr(4,2),16);}
+function mixTo(rgb,to,amt){var p=rgb.split(',').map(Number);return p.map(function(v){return Math.round(v+(to-v)*amt);}).join(',');}
+function rr(c,x,y,w,h,r){c.beginPath();c.moveTo(x+r,y);c.arcTo(x+w,y,x+w,y+h,r);c.arcTo(x+w,y+h,x,y+h,r);c.arcTo(x,y+h,x,y,r);c.arcTo(x,y,x+w,y,r);c.closePath();}
+
+var CFG = {
+ 1:{bw:1.72, bh:1.16, tw:0.40, tl:1.96, toff:0.64, teeth:9, tag:'履带 0.40 · 车体 1.72×1.16'},
+ 2:{bw:1.90, bh:1.06, tw:0.44, tl:2.06, toff:0.60, teeth:9, tag:'履带 0.44 · 车体 1.90×1.06（更扁长）'},
+ 3:{bw:1.62, bh:1.26, tw:0.36, tl:1.86, toff:0.68, teeth:8, tag:'履带 0.36 · 车体 1.62×1.26（更方一点）'}
+};
+
+function drawTankNew(c, cx, cy, r, color, team, k){
+  var cfg=CFG[k];
+  var rgb=rgbOf(color), light=mixTo(rgb,255,0.30), lighter=mixTo(rgb,255,0.48), ink='9,17,26';
+  var aim=-0.62;
+
+  var g=c.createRadialGradient(cx,cy,r*0.4,cx,cy,r*2.7);
+  g.addColorStop(0,'rgba('+rgb+',.40)'); g.addColorStop(0.45,'rgba('+rgb+',.15)'); g.addColorStop(1,'rgba('+rgb+',0)');
+  c.fillStyle=g; c.beginPath(); c.arc(cx,cy,r*2.7,0,7); c.fill();
+
+  if(team===0){
+    c.strokeStyle='rgba('+rgb+',.26)'; c.lineWidth=r*0.13;
+    c.beginPath(); c.arc(cx,cy,r*1.12,0,7); c.stroke();
+    c.strokeStyle='rgba(226,248,255,.62)'; c.lineWidth=r*0.035;
+    c.beginPath(); c.arc(cx,cy,r*1.14,0,7); c.stroke();
+  }
+
+  c.fillStyle='rgba('+light+',1)';
+  c.beginPath(); c.arc(cx,cy,r*0.94,0,7); c.fill();
+  c.strokeStyle='rgba('+ink+',.92)'; c.lineWidth=r*0.10;
+  c.beginPath(); c.arc(cx,cy,r*0.94,0,7); c.stroke();
+
+  /* 履带：车体两侧，更长更粗 */
+  c.save(); c.translate(cx,cy); c.rotate(aim);
+  var trackW=r*cfg.tw, trackL=r*cfg.tl, off=r*cfg.toff, n=cfg.teeth;
+  [-1,1].forEach(function(sd){
+    var y=sd*off;
+    c.fillStyle='rgba('+ink+',.96)';
+    rr(c,-trackL/2,y-trackW/2,trackL,trackW,trackW*0.42); c.fill();
+    var i,x;
+    for(i=0;i<n;i++){
+      x=-trackL/2 + (i+0.5)*trackL/n;
+      c.fillStyle='rgba(215,238,248,.85)';
+      c.fillRect(x-trackW*0.16, y-trackW*0.32, trackW*0.32, trackW*0.64);
+    }
+  });
+  /* 车体：长方形炮塔板 */
+  var bw=r*cfg.bw, bh=r*cfg.bh;
+  c.fillStyle='rgba('+lighter+',1)';
+  rr(c,-bw/2,-bh/2,bw,bh,r*0.10); c.fill();
+  c.strokeStyle='rgba('+ink+',.50)'; c.lineWidth=r*0.05; rr(c,-bw/2,-bh/2,bw,bh,r*0.10); c.stroke();
+  c.fillStyle='rgba('+ink+',.97)';
+  c.beginPath(); c.arc(0,0,r*0.50,0,7); c.fill();
+  c.fillStyle='rgba('+light+',1)';
+  c.beginPath(); c.arc(0,0,r*0.32,0,7); c.fill();
+  c.lineCap='butt';
+  c.strokeStyle='rgba('+ink+',.95)'; c.lineWidth=r*0.44;
+  c.beginPath(); c.moveTo(r*0.18,0); c.lineTo(r*1.52,0); c.stroke();
+  c.strokeStyle='rgba(228,252,255,.98)'; c.lineWidth=r*0.28;
+  c.beginPath(); c.moveTo(r*0.24,0); c.lineTo(r*1.48,0); c.stroke();
+  c.restore();
+}
+
+var wrap=document.getElementById('wrap');
+[1,2,3].forEach(function(k){
+  var row=document.createElement('div'); row.className='row';
+  var lab=document.createElement('div'); lab.className='lab';
+  lab.innerHTML='<b>版本 '+k+'</b>'+CFG[k].tag+'<i>左：蓝队（带最外光圈）</i><i>右：红队（去掉最外光圈）</i>';
+  row.appendChild(lab);
+  [0,1].forEach(function(team){
+    var cell=document.createElement('div'); cell.className='cell';
+    var cv=document.createElement('canvas'); cv.width=CV; cv.height=CV;
+    cell.appendChild(cv);
+    var tg=document.createElement('div'); tg.className='tag'; tg.textContent= team===0?'蓝 队':'红 队';
+    cell.appendChild(tg); row.appendChild(cell);
+    var c=cv.getContext('2d');
+    var bg=c.createLinearGradient(0,0,0,CV); bg.addColorStop(0,'#0d1e2b'); bg.addColorStop(1,'#08141f');
+    c.fillStyle=bg; c.fillRect(0,0,CV,CV);
+    c.strokeStyle='rgba(70,120,150,.10)'; c.lineWidth=1;
+    for(var gg=0;gg<CV;gg+=33){c.beginPath();c.moveTo(gg,0);c.lineTo(gg,CV);c.stroke();c.beginPath();c.moveTo(0,gg);c.lineTo(CV,gg);c.stroke();}
+    drawTankNew(c, CV/2, CV/2, 0.42*S*1.22, team===0?'#4fd2ff':'#ff7a3d', team, k);
+  });
+  wrap.appendChild(row);
+});
+</script></body></html>
