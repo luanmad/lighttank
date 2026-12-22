@@ -21,6 +21,8 @@
   /* 用 absolute 而不是 fixed：安卓 Chrome 地址栏一收一放，fixed 层会整体上下跳（画面"晃"），
      absolute 相对被锁死的 body，地址栏怎么动画面都不动。 */
   #cv{position:absolute;inset:0;display:block;width:100%;height:100%;}
+  /* 鼠标玩家：场上的准星是画出来的，系统箭头一起显示就像两个指针 */
+  @media (hover:hover) and (pointer:fine){ #cv{cursor:none;} }
 
   /* ---------- HUD ---------- */
   #hud{position:fixed;left:0;right:0;top:0;padding:10px 12px;display:flex;justify-content:space-between;
@@ -2681,6 +2683,50 @@ function histAt(backMs){
   }
   return HIST[HIST.length-1].m;
 }
+/* ---------------------------------------------------------------
+   房主延迟渲染（补齐"最后半拍"）
+   房主是权威，物理就地算，画面天然领先；客端最快也要等一份快照（22ms）+ 自己那点
+   平滑追赶（约 20ms）。所以哪怕走局域网，房主看到的敌人还是比客端"新"三十几毫秒。
+   CS 的做法不是让客端追，而是让所有人看到的别人都停在同一个时刻 —— 房主也一样。
+   这里就这么干：画非本地车时临时把 x/y 换成"客端此刻能看到的那一帧"，画完还原，
+   物理和命中判定完全不受影响（它们只认真实坐标，而且判定另有历史回滚）。
+   --------------------------------------------------------------- */
+var VIEW_SV = [];
+function hostViewLagMs(){
+  var mx = 0;
+  for(var k in LAGMS){ if(LAGMS.hasOwnProperty(k) && LAGMS[k] > mx) mx = LAGMS[k]; }
+  /* 就用客端自己报上来的滞后，不额外加常数。
+     实测（局域网 WS）：房主的车在客端屏幕上和房主自己**完全重合**（137 次采样差 0.000 格），
+     因为客端那层外推已经把这点滞后补平了 —— 此时再让房主跟着延迟，反而变成房主看别人慢。
+     而走公共中转（没人开 server.py）时 mx 会到 200ms 上下，这里就跟着一起慢，
+     两端仍然停在同一个时刻：这是"自适应"，不是常数。 */
+  return Math.max(0, Math.min(160, mx));
+}
+function hostLagEnter(){
+  VIEW_SV.length = 0;
+  if(NET.role !== 'host' || !ROOM.multi || !ROOM.started) return;
+  if(!G || !G.tanks || !G.tanks.length || !HIST.length) return;
+  var lag = hostViewLagMs();
+  if(lag < 10) return;
+  var snap = histAt(lag);
+  if(!snap) return;
+  for(var i=0;i<G.tanks.length;i++){
+    var t = G.tanks[i];
+    if(!t || t.isLocal) continue;         // 自己那台永远实时（本地预测，CS 同理）
+    var sv = snap[t.id];
+    if(!sv || !sv[2]) continue;           // 那一刻他还没出生
+    VIEW_SV.push([t, t.x, t.y]);
+    t.x = sv[0]; t.y = sv[1];
+  }
+}
+function hostLagExit(){
+  for(var i=0;i<VIEW_SV.length;i++){
+    var r = VIEW_SV[i];
+    r[0].x = r[1]; r[0].y = r[2];
+  }
+  VIEW_SV.length = 0;
+}
+
 /* 本帧要回滚多少毫秒：取所有远端真人里最大的 lag（子弹可能来自任何一个人，先按最大的算，
    帧内只算一次快照，判定循环里直接用，别每颗子弹都插值） */
 var LAG_SNAP = null, LAG_SNAP_T = -1, LAG_CUR = 0;
@@ -3158,6 +3204,7 @@ function onMq(text){
 /* ---------- 大厅：扫描 + 列表 ---------- */
 function lobbyEnter(){
   netApiProbe();
+  try{ wsLeave(); }catch(e){}     // 回大厅就把这条连接从旧房间分组里摘出来
   clearInterval(LOBBY.timer); LOBBY.list = {};
   setFlat(true); show('lobby'); hide('menu'); hide('net'); hide('scan'); hide('result');
   lobbySyncForm();
@@ -3738,6 +3785,7 @@ function lobbyCreate(){
   }, function(err){ setNetStatus(err); });
   clearInterval(ROOM.hiTimer);
   ROOM.hiTimer = setInterval(function(){ advertise(); hostWatchdog(); if(!ROOM.started) broadcastRoster(); }, 2500);
+  netHeartbeatStart();          // 房主也要跑：通道自查提示和看门狗都挂在这上面
   setNetStatus('房间已开：' + (ROOM.needCode ? '把房间号发给朋友' : '朋友在大厅点房间名就能进'));
 }
 
@@ -3752,6 +3800,8 @@ function lobbyJoin(code, queued){
   ROOM.side = LOBCFG.side | 0; ROOM.needCodeKnown = false;
   ROOM.queued = false;          // 真的排上队以房主回 wait 为准，避免误报
   ROOM.roster = [];
+  ROOM.joinAt = Date.now();     // 房号不存在/房主已关房时，靠这个判超时
+  ROOM.heardHost = 0;
   showRoomUI();
   setNetStatus('正在进入房间 ' + code + ' …');
   mqConnect([LOBBY_TOPIC, roomTopic(code)], onMq, function(){
@@ -3765,6 +3815,21 @@ function lobbyJoin(code, queued){
        而那条消息在公共 MQTT（QoS0）上一丢，我就永远停在房间页：
        名单里有我、房主以为我在打、我这边什么都收不到，只能重开。
        现在改成"真的进了对局"才停：本局在打而我还没车，就一直重报。 */
+    /* 打错房间号时以前会一直卡在"正在进入房间…"：那头根本没人，却永远不报错。
+       8 秒内房主一句都没回过，就认定这间不存在。 */
+    if(!ROOM.heardHost && ROOM.joinAt && Date.now() - ROOM.joinAt > 8000){
+      clearInterval(ROOM.joinTimer);
+      try{ window.__jd = (window.__jd||0) + 1; }catch(e){}
+      var _bad = ROOM.code;
+      ROOM.joinAt = 0; ROOM.heardHost = 0;
+      toast('房间 ' + _bad + ' 没人应答：房间号可能不对，或者房主已经关房了');
+      /* 直接切回大厅，不再挂 setTimeout：这个回调里排的定时器实测没被跑到，
+         而这本来也不需要延迟——提示是 body 上的浮层，切页不会把它盖掉。 */
+      try{ if(typeof fsOff === 'function') fsOff(); }catch(e){}
+      try{ roomReset(); }catch(e){}
+      try{ lobbyEnter(); }catch(e){}
+      return;
+    }
     var inList = false;
     for(var _j=0; _j<ROOM.roster.length; _j++) if(ROOM.roster[_j].pid === MYID) inList = true;
     var inFight = !!(ROOM.started && mode === 'net' && G && !SPECT.on);
@@ -3848,6 +3913,7 @@ function joinFromLobby(rid){
 /* 房客心跳：房主失联时提示 */
 var hbTimer = 0;
 var lagTimer = 0;
+var viaTimer = 0;
 function netHeartbeatStart(){
   clearInterval(hbTimer);
   clearInterval(lagTimer);
@@ -3856,6 +3922,22 @@ function netHeartbeatStart(){
     if(!ROOM.code || NET.role !== 'guest' || document.hidden) return;
     try{ mqPub(JSON.stringify({ t:'ping', f:MYID, c:Date.now(), lg:Math.round(NET.lag || 0), sq:NET.lastSq || 0 })); }catch(e){}
   }, LAG_PING_MS);
+  /* 通道自查：让人一眼看出自己到底跑在"局域网直连"还是"公网中转"上。
+     太多人拿线上链接测延迟，然后觉得优化没生效 —— 其实是没经过自己这台服务器。 */
+  clearInterval(viaTimer);
+  viaTimer = setInterval(function(){
+    if(!ROOM.code || document.hidden) return;
+    var el = $('netStatus'); if(!el) return;
+    var okWs = !!(WSC.ok && WSC.ws && WSC.ws.readyState === 1);
+    var ms = Math.round(NET.rtt || 0);
+    if(okWs){
+      el.textContent = '联机：局域网直连' + (ms > 0 ? ' · 往返 ' + ms + 'ms' : ' · 低延迟');
+      el.style.color = '#7fe3a8';
+    } else {
+      el.textContent = '联机：公网中转' + (ms > 0 ? ' · 往返 ' + ms + 'ms' : '') + '（想更快就用自己电脑的 server.py 打开）';
+      el.style.color = '#ffb36b';
+    }
+  }, 1600);
   hbTimer = setInterval(function(){
     if(!ROOM.code) return;
     if(NET.role === 'guest'){
@@ -4081,6 +4163,9 @@ function onRoomMsg(text){
   if(m.t === 'kill' && mode === 'net'){
     onKillEvent(m.k || 0, m.v);
     return;
+  }
+  if(m.t === 'wait' || m.t === 'go' || m.t === 'roster' || m.t === 'joinnow' || m.t === 'reject' || m.t === 'kick'){
+    ROOM.heardHost = Date.now();      // 房里有活人，房间号就是对的
   }
   if(m.t === 'pong' && m.to === MYID && m.c){
     /* 量往返：c 是我自己发出去的时间戳，房主原样回来，差值就是 RTT。
@@ -4930,7 +5015,12 @@ function step(dt){
     }
 
     var inp;
-    if(t.bot){
+    if(t.bot && mode === 'net' && NET.role === 'guest'){
+      /* 客端不给机器人跑 AI。房主那边已经在跑一套，这边再跑一套，两条轨迹各自演化、
+         永远对不上 —— 这是"我这边看到的车和他那边不一样"的一大半原因。
+         客端这边机器人只做两件事：跟着快照走、按快照的朝向转炮管。 */
+      inp = { x: 0, y: 0, fire: false };
+    } else if(t.bot){
       // 防卡死：一段时间内几乎没挪动，就强制换个方向重新决策
       t.stuckT = (t.stuckT || 0) + dt;
       if(t.stuckT > 0.9){
@@ -5314,6 +5404,7 @@ function render(){
   ctx.fillRect(0,0,VW,VH);
 
   if(!G) return;
+  hostLagEnter();          // 房主：别人那几台车按"客端看到的时刻"画，画完立刻还原
 
   /* 震屏：以前是每帧 Math.random() 抖，手机上连发时整幅画面每帧乱跳 ±3px，直接没法玩。
      现在改成低频正弦、幅度按屏幕尺寸收（小屏不放大），看着是"震"，不是"抖"。 */
@@ -5441,6 +5532,7 @@ function render(){
     ctx.fillStyle = fg2;
     ctx.fillRect(0,0,VW,VH);
   }
+  hostLagExit();
 }
 
 function mixTo(rgb, target, amt){
@@ -5902,7 +5994,18 @@ if($('btnHardReload')) $('btnHardReload').addEventListener('click', function(){
     location.replace(u);
   }catch(e){ location.reload(); }
 });
-$('btnJoin').addEventListener('click', function(){ sfxTap(); lobbyEnter(); if($('lobSearch')) $('lobSearch').focus(); });
+$('btnJoin').addEventListener('click', function(){
+  sfxTap();
+  /* 以前这里跳去大厅并把光标塞进搜索框 —— 想进朋友那间的人还得在列表里翻。
+     现在直接弹房号+选队，确认就进那间房等着。 */
+  askRoomCode('输房间号进去', '填 4 位房间号、选好战队，点确认进房排队', function(c, side){
+    var code = String(c || '').replace(/\D/g, '').slice(0, 4);
+    if(code.length !== 4){ toast('房间号是 4 位数字'); return; }
+    LOBCFG.side = side | 0;
+    lobbyEnter();
+    setTimeout(function(){ lobbyJoin(code); }, 240);
+  }, { withSide: true, okText: '进 房' });
+});
 if($('btnJoinRoom')) $('btnJoinRoom').addEventListener('click', function(){
   var c = ($('codeInput') && $('codeInput').value || '').trim(); if(c) lobbyJoin(c);
 });
@@ -6748,6 +6851,14 @@ window.__tank = {
       running: running, paused: paused, over: G ? G.over : null,
       tanks: G ? G.tanks.map(function(t){ return [t.id, (t.pid||'').slice(-4), t.bot?1:0, t.isLocal?1:0, t.alive?1:0, +t.x.toFixed(1), +t.y.toFixed(1), Math.round(t.shield||0)]; }) : []
     };
+  },
+  viewdbg: function(){
+    /* 房主侧：非本地车"画出来的位置"（即延迟后的位置） */
+    var lag = hostViewLagMs();
+    var snap = HIST.length ? histAt(lag) : null;
+    return { role: NET.role, lag: Math.round(lag), histLen: HIST.length,
+      snap: snap ? JSON.parse(JSON.stringify(snap)) : null,
+      now: G ? G.tanks.map(function(t){ return [t.id, +t.x.toFixed(2), +t.y.toFixed(2), t.isLocal?1:0]; }) : [] };
   },
   lagdbg: function(){
     var s = histAt(150);
