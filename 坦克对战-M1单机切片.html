@@ -979,6 +979,18 @@ function hitMap(cx,cy,r){
 var COLORS = ['#4fd2ff','#ff8a5c','#7be0a6','#ffd166','#c084fc','#ff6fae','#76e3c4','#ffa5d2','#9be36a','#8fb4ff'];
 var TEAM_A = ['#4fd2ff','#2ee6a8','#8aa8ff','#6ee7f9','#a7ffd8'];   // A 队：青 / 薄荷 / 淡紫蓝 / 浅青 / 淡绿
 var TEAM_B = ['#ff7a3d','#ff4d6d','#ffc23d','#ff9f1c','#ff5ea8'];   // B 队：橙 / 洋红 / 琥珀 / 橘黄 / 玫红
+/* 机器人名字跟着「配色」走：同一个颜色永远是同一个名字，换局、换房、加人减人都不变。
+   真人不受影响，一律用玩家自己的昵称。 */
+var BOT_NAMES = {
+  '#4fd2ff':'青龙', '#2ee6a8':'玄武', '#8aa8ff':'麒麟', '#6ee7f9':'白泽', '#a7ffd8':'鲲鹏',
+  '#ff7a3d':'朱雀', '#ff4d6d':'血狼', '#ffc23d':'金猊', '#ff9f1c':'熔岩', '#ff5ea8':'赤练',
+  '#ff8a5c':'炎豹', '#7be0a6':'碧蛟', '#ffd166':'金雕', '#c084fc':'紫电',
+  '#ff6fae':'魅影', '#76e3c4':'青鸾', '#ffa5d2':'赤瞳', '#9be36a':'翠鳞', '#8fb4ff':'霜刃'
+};
+function botName(color, fallback){
+  var n = BOT_NAMES[String(color || '').toLowerCase()];
+  return n || fallback || '机器人';
+}
 var botCount = 1;      // 混战：敌人数量 1~5
 var gameMode = 'ffa';  // 'ffa' 自由混战 | 'team' 两队对战
 var mateCount = 1;     // 队伍模式：队友数（不含自己，0~4，最多 5v5）
@@ -1082,7 +1094,9 @@ function newRound(){
         var e = list[ri], tm = e.team ? 1 : 0;
         var idx = (tm === 0) ? ia++ : ib++;
         var spn = (tm === 0 ? paN : pbN)[idx % 5];
-        var colr = (tm === 0 ? TEAM_A : TEAM_B)[idx % 5];
+        var _slB = (e.slot != null) ? (e.slot|0) : -1;
+        if(_slB < 0){ for(var _q=0;_q<5;_q++){ var _dup=false; for(var _p=0;_p<ri;_p++){ var _pe=list[_p]; if((_pe.team?1:0)===tm && (_pe.slot|0)===_q) _dup=true; } if(!_dup){ _slB=_q; break; } } if(_slB<0) _slB = idx % 5; }
+        var colr = (tm === 0 ? TEAM_A : TEAM_B)[_slB % 5];
         var tk = makeTank(ri + 1, spn[0], spn[1], colr, !!e.bot, nmDec(e.nm), e.pid === MYID, tm);
         tk.pid = e.pid;
         G.tanks.push(tk);
@@ -3123,7 +3137,9 @@ function tName(t){
   if(!t) return '？';
   if(t.isLocal) return nickName();
   if(t.bot){
+    /* 颜色定名字：机器人无论在谁的屏幕上、第几局，只要颜色一样，名字就一样 */
     var bn = nmDec(t.name || '');
+    if(BOT_NAMES[String(t.color || '').toLowerCase()]) return botName(t.color);
     var m = /^BOT(\d+)$/.exec(bn);
     if(m) return '机器人' + m[1];
     return bn || ('机器人' + t.id);
@@ -3432,9 +3448,15 @@ function updateRoomCtl(){
 
 function renderRoster(){
   var box = $('rosterBox'); if(!box) return;
+  assignTeamSlots();                 // 槽位先定下来，名字/颜色才不会每帧都换
   var list = ROOM.roster || [], i;
-  var chip = function(e){
-    var nmv = e.bot ? ('机器人 ' + String(nmDec(e.nm)).replace(/[^0-9]/g, '')) : nmDec(e.nm || '');
+  var chip = function(e, idx){
+    var _btm = e.team ? 1 : 0, _bsl = (e.slot != null) ? (e.slot|0) : 0;
+    /* 机器人显示它的固定名字（跟颜色绑定），真人还是自己的昵称。
+       混战里颜色是按名单顺序取 COLORS，所以名字也要按同一个顺序取，不然名单写的和车上画的不是一台车。 */
+    var _col = (ROOM.mode === 'team') ? (_btm ? TEAM_B : TEAM_A)[_bsl % 5]
+                                      : COLORS[(idx | 0) % COLORS.length];
+    var nmv = e.bot ? botName(_col, '机器人') : nmDec(e.nm || '');
     var me = (e.pid === MYID) ? ' me' : '';
     return '<span class="rchip ' + (e.team ? 'cb' : 'ca') + me + '">' + esc(nmv || '玩家') + '</span>';
   };
@@ -3444,12 +3466,13 @@ function renderRoster(){
     box.innerHTML = '<div class="rline"><b class="ta">蓝队</b>' + (a.length ? a.map(chip).join('') : '<span class="rchip empty">空位</span>') + '</div>'
                   + '<div class="rline"><b class="tb">红队</b>' + (b.length ? b.map(chip).join('') : '<span class="rchip empty">空位</span>') + '</div>';
   } else {
-    box.innerHTML = '<div class="rline"><b class="ta">全员</b>' + (list.length ? list.map(chip).join('') : '<span class="rchip empty">空位</span>') + '</div>';
+    box.innerHTML = '<div class="rline"><b class="ta">全员</b>' + (list.length ? list.map(function(e,ix){ return chip(e,ix); }).join('') : '<span class="rchip empty">空位</span>') + '</div>';
   }
   updateRoomCtl();
 }
 
 function broadcastRoster(){
+  assignTeamSlots();      // 每次发名单前把槽位定下来，名单里带着 slot，客端直接用
   if(NET.role !== 'host') return;
   mqPubDup(JSON.stringify({ t:'roster', f:MYID, list:ROOM.roster, nm:nmEnc(roomTitle()), md:ROOM.mode, cap:ROOM.cap, nc:ROOM.needCode ? 1 : 0, st:ROOM.started ? 1 : 0 }), 3, 520);
 }
@@ -3538,6 +3561,35 @@ function hostWatchdog(){
   for(i=0;i<dead.length;i++) hostDropGuest(dead[i]);
 }
 
+/* ---------- 队伍配色槽位：分好队就不再变 ----------
+   以前颜色是按「在队伍里的序号」算的，来一个人 / 换一次边，所有人的序号都会挪，
+   于是同一台车的颜色跟着变。现在改成房主给每个人（含机器人）发一个固定槽位，
+   只要这个人还在这支队伍里，槽位和颜色就不动；只有换队才重新分配一次。 */
+function assignTeamSlots(){
+  if(NET.role !== 'host' || !ROOM.roster) return;
+  var i, e, tm, used = {0:{}, 1:{}};
+  for(i=0;i<ROOM.roster.length;i++){
+    e = ROOM.roster[i]; if(!e) continue;
+    tm = e.team ? 1 : 0;
+    if(e.slot != null && e.slotTeam === tm && !used[tm][e.slot] && e.slot >= 0 && e.slot < 5){
+      used[tm][e.slot] = e.pid;                       // 没换队：原槽位作数
+    } else { e.slot = null; e.slotTeam = null; }
+  }
+  for(i=0;i<ROOM.roster.length;i++){
+    e = ROOM.roster[i]; if(!e) continue;
+    if(e.slot != null) continue;
+    tm = e.team ? 1 : 0;
+    var sl = 0; while(sl < 5 && used[tm][sl]) sl++;
+    if(sl > 4) sl = 4;
+    e.slot = sl; e.slotTeam = tm; used[tm][sl] = e.pid;
+  }
+}
+function slotOf(pid, tm){
+  var l = ROOM.roster || [], i;
+  for(i=0;i<l.length;i++) if(String(l[i].pid) === String(pid)) return (l[i].slot != null) ? (l[i].slot|0) : -1;
+  return -1;
+}
+
 /* 房主：按名单增删机器人，正在打的那局也立刻同步（不用等下一局） */
 function hostReconcileTanks(){
   if(NET.role !== 'host' || !G || G.over) return;
@@ -3554,7 +3606,8 @@ function hostReconcileTanks(){
     var sp = midSpawnSpot();
     var maxId = 0, j;
     for(j=0;j<G.tanks.length;j++) if(G.tanks[j].id > maxId) maxId = G.tanks[j].id;
-    var col = (ROOM.mode === 'team') ? (tm === 0 ? TEAM_A : TEAM_B)[0] : COLORS[G.tanks.length % COLORS.length];
+    var _sl = slotOf(pid, tm); if(_sl < 0) _sl = 0;
+    var col = (ROOM.mode === 'team') ? (tm === 0 ? TEAM_A : TEAM_B)[_sl % 5] : COLORS[G.tanks.length % COLORS.length];
     var nk = makeTank(maxId + 1, sp[0], sp[1], col, true, nmDec(e.nm), false, tm);
     nk.pid = pid; nk.shield = 1200;
     G.tanks.push(nk);
@@ -3657,7 +3710,8 @@ function hostAdmitNow(pid, team){
   for(var j=0;j<G.tanks.length;j++) if(G.tanks[j].id > maxId) maxId = G.tanks[j].id;
   var nmS = '';
   for(var k=0;k<ROOM.roster.length;k++) if(String(ROOM.roster[k].pid) === String(pid)) nmS = ROOM.roster[k].nm || '';
-  var colr = (tm ? TEAM_B : TEAM_A)[(G.tanks.length) % 5];
+  var _slI = slotOf(pid, tm); if(_slI < 0) _slI = 0;
+  var colr = (tm ? TEAM_B : TEAM_A)[_slI % 5];
   var tk = makeTank(maxId + 1, sp[0], sp[1], colr, false, nmDec(nmS), false, tm);
   tk.pid = pid;
   tk.shield = 2500;
@@ -3681,6 +3735,7 @@ function hostStartMatch(){
     ROOM.botWant = Math.max(0, (ROOM.cap || 10) - rosterCounts().h);
     botsRebuild(true);
   }
+  assignTeamSlots();
   ROOM.matchList = ROOM.roster.slice(0, ROOM.cap || 10);
   /* 只有"这一轮第一次开打"才重置全场倒计时；换队、有人进出、下一局续打都沿用同一个计时。 */
   var _ns = !ROOM.sessInited;
@@ -3783,6 +3838,7 @@ function lobbyCreate(){
   ROOM.rid = 'r' + Math.random().toString(36).slice(2, 8);
   NET.role = 'host'; NET.state = 'waiting';
   ROOM.roster = [{ pid:MYID, nm:nmEnc(nickName()), team:ROOM.side, bot:false }];
+  assignTeamSlots();
   botsRebuild(false);
   roomHead();                                   // 先在「开战」按钮下面把房号亮出来
   setTimeout(showRoomUI, ROOM.needCode ? 1400 : 900);
@@ -4587,7 +4643,9 @@ function netHostFinal(){
   if(mode !== 'net' || NET.role !== 'host' || !G) return;
   var fire = function(){
     if(!G) return;
-    var o = buildSnap(false);
+    /* 必须带子弹：以前这里传 false，客端收到一帧 bl=[] 就把自己屏幕上的弹全清了，
+       于是房主那边炮弹还在飞、手机这边已经空了 —— 就是"两边画面不一样"最刺眼的那一处。 */
+    var o = buildSnap(true);
     o.mp = [];
     netSend(o);
   };
