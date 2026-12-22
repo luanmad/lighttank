@@ -2620,42 +2620,52 @@ function sfxHitFoe(pan, att){
   aTone(118, 0.14, 'sine', 0.22*a, 60, 0, pan, 0.08, 0.004);
 }
 
-/* 坦克被打爆：分五层做——
-   崩裂瞬态 → 主体爆炸 → 超低音砸地 → 金属零件飞散 → 二次塌陷和场地尾音。
-   以前只有"低频噪声 + 一个正弦"，听着像气球爆了，没有"一台十几吨的铁疙瘩炸开"的量。 */
+/* 坦克被打爆：三段结构 —— 起爆瞬态 → 主体轰炸 → 低频余震与碎片散落。
+   一块 15 吨的铁炸开，声音的能量大头在 200Hz 以下，高频只是"皮"。
+   上一版只有一条下扫噪声 + 一个正弦，缺了：起爆那个"啪"、中频的厚度、火球扑脸的质感、
+   碎片落地的叮啷、以及持续的余震。这一版全补上，并且做距离衰减和抢声降级。 */
 function sfxBoom(pan, att){
   audioInit();
   if(!SFX.ctx || !SFX.on) return;
   var tn = (performance.now ? performance.now() : Date.now());
-  /* 同一瞬间炸多台：第一声放完整版，后面的自动降级成精简版，不许糊成一片 */
   var crowd = 0;
-  if(tn - (SFX.bT || 0) < 200) crowd = 1;
+  if(tn - (SFX.bT || 0) < 200) crowd = 1;      // 同一瞬间炸多台：后面的降级，别糊成一片
   SFX.bT = tn;
   var a = (att == null ? 1 : att);
-  var j = 1 + (Math.random() - 0.5) * 0.12;
+  var j = 1 + (Math.random() - 0.5) * 0.12;    // 每一声都略有不同，连着炸才不像复读
 
   if(crowd || a < 0.45){
-    // 精简版：只留主体 + 低频
-    aBlast(0.34, 0.42*a, 2000*j, 180, 3.6, 0, pan, 'lowpass', 0.22);
-    aTone(78, 0.42, 'sine', 0.32*a, 30, 0, pan, 0.16, 0.005);
+    // 精简版：只留主体和低频，远处/连炸用
+    aBlast(0.34, 0.42*a, 2200*j, 180, 3.6, 0, pan, 'lowpass', 0.22);
+    aTone(76, 0.5, 'sine', 0.34*a, 28, 0, pan, 0.20, 0.006);
     return;
   }
 
-  // 0) 崩裂瞬态：一堆零件同时被撕开
-  aNoise(0.14, 0.34*a, 5400, 0, 1.1, pan, 'highpass', 0.10);
-  // 1) 主体：失真噪声铺满，这是"炸"的那一层
-  aBlast(0.55, 0.68*a, 2400*j, 150, 4.6, 0, pan, 'lowpass', 0.34);
-  // 2) 超低音：砸地、胸口的震动
-  aTone(66*j, 0.78, 'sine', 0.48*a, 24, 0, pan, 0.30, 0.006);
-  // 3) 金属零件飞散：三条非谐波快速衰减（比噪声更像"铁片")
-  var m0 = 720 + Math.random()*260;
-  aTone(m0, 0.26, 'triangle', 0.12*a, m0*0.62, 0.01, pan, 0.18, 0.002);
-  aTone(m0*1.58, 0.19, 'sine', 0.085*a, m0*1.02, 0.02, pan, 0.16, 0.002);
-  aTone(m0*2.37, 0.14, 'sine', 0.055*a, m0*1.7, 0.03, pan, 0.14, 0.002);
-  // 4) 二次塌陷：车体垮下去的后劲
-  aBlast(0.42, 0.30*a, 900, 120, 3.0, 0.13, pan, 'lowpass', 0.30);
-  // 5) 场地尾音
-  aNoise(0.95, 0.22*a, 400, 0.05, 0.5, pan, 'lowpass', 0.42);
+  // 0) 起爆瞬态：一声极短的高频"啪"，是"炸"的爆点，没有它就是闷响
+  aNoise(0.028, 0.46*a, 8800, 0, 0.7, pan, 'highpass', 0.06);
+  // 1) 主体一：宽频猛下扫，负责"炸"
+  aBlast(0.34, 0.78*a, 5400*j, 240, 5.6, 0, pan, 'lowpass', 0.26);
+  // 2) 主体二：晚 20ms 的中频轰，负责"厚"，两层叠起来才不单薄
+  aBlast(0.64, 0.56*a, 1300*j, 85, 3.2, 0.02, pan, 'lowpass', 0.34);
+  // 3) 火球扑脸：带通从 ~1800Hz 扫下去，慢起音，模拟那团火烧过来的气流
+  aNoise(0.52, 0.28*a, 1900, 0.03, 0.8, pan, 'bandpass', 0.30);
+  // 4) 超低音：胸口那一下
+  aTone(70*j, 1.10, 'sine', 0.56*a, 20, 0, pan, 0.34, 0.008);
+  // 5) 次声铺底：让低频有"余压"，不是一秒就散
+  aTone(38, 0.95, 'sine', 0.26*a, 17, 0.012, pan, 0.30, 0.02);
+  // 6) 金属零件飞散：0.05~0.42 秒里几粒叮啷，位置随机；命中条不刺耳但听得出是铁
+  for(var si=0; si<5; si++){
+    var st = 0.05 + Math.random() * 0.37;
+    var sf = 3000 + Math.random() * 3200;
+    aNoise(0.04 + Math.random() * 0.05, (0.05 + Math.random() * 0.06) * a, sf, st, 4.5, pan, 'bandpass', 0.18);
+  }
+  var m0 = 760 + Math.random() * 240;
+  aTone(m0, 0.28, 'triangle', 0.11*a, m0*0.6, 0.02, pan, 0.20, 0.002);
+  aTone(m0*1.57, 0.20, 'sine', 0.075*a, m0*1.0, 0.05, pan, 0.18, 0.002);
+  // 7) 二次塌陷：车体垮下去、架子落地
+  aBlast(0.52, 0.33*a, 760, 85, 2.6, 0.16, pan, 'lowpass', 0.34);
+  // 8) 场地尾音：爆炸之后那阵 "轰——" 的余韵
+  aNoise(1.30, 0.20*a, 310, 0.04, 0.45, pan, 'lowpass', 0.46);
 }
 
 function sfxReloadStart(){
@@ -7059,11 +7069,11 @@ window.__tank = {
     get inputs(){ return NET.inputs; },
     sendInput: function(x,y,f){ netSend({ i:[x,y,f?1:0,0] }); },
     /* 单独试听音效（调参数、录样本用）：hit=自己挨打 foe=打中别人 boom=被击毁 fire=开炮 */
-    sfx: function(k){
+    sfx: function(k, att){
       try{
         if(k === 'hit') sfxHit(0);
         else if(k === 'foe') sfxHitFoe(0, 1);
-        else if(k === 'boom') sfxBoom(0, 1);
+        else if(k === 'boom') sfxBoom(0, att == null ? 1 : att);
         else if(k === 'clang') sfxClang(0);
         else if(k === 'fire') sfxFire(0, 1);
       }catch(e){}
