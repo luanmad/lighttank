@@ -260,8 +260,11 @@
     background:rgba(255,255,255,.06);border:1px solid rgba(120,180,220,.25);outline:none;}
   .lobfull{color:#ff9a7a;}
 
-  #menu{overflow:auto;padding:4px 14px;gap:0;}
-  .menuWrap{display:flex;gap:20px;align-items:center;justify-content:center;max-width:840px;width:100%;}
+  /* 菜单是长列表，容器用 justify-content:center 时内容一溢出上下都会被裁掉、还滚不到 ——
+     改成 flex-start + 子元素 margin:auto：没溢出时照样居中，溢出了能完整滚动。 */
+  #menu{overflow:auto;padding:4px 14px;gap:0;justify-content:flex-start;
+    -webkit-overflow-scrolling:touch;overscroll-behavior:contain;}
+  .menuWrap{display:flex;gap:20px;align-items:center;justify-content:center;max-width:840px;width:100%;margin:auto;}
   .menuLeft,.menuRight{display:flex;flex-direction:column;gap:5px;align-items:center;flex:0 0 auto;}
   .menuWrap{flex-wrap:nowrap;}
   #menu h1{font-size:17px;letter-spacing:3px;margin:0 0 1px;}
@@ -352,6 +355,15 @@
   #net .sub{font-size:11.5px;margin:0;max-width:320px;}
   #net .btn{min-width:170px;padding:11px 16px;font-size:14px;}
   #net .btn.ghost{min-width:150px;padding:9px 14px;font-size:13px;}
+  /* 手机竖屏：菜单两栏原本 nowrap 并排（实测 .menuWrap 宽 816px，屏只有 390px），
+     右栏「在线房间 / 建房 / 输房间号」整排跑到屏幕外，还滚不到。这里改成上下堆叠。 */
+  /* 窄舞台（手机竖屏旋转出来的横屏 stage 逻辑宽度小，或者小屏）：菜单两栏改上下堆叠，
+     别让右栏「在线房间/建房/输房间号」被挤出可视区。由 applyLayout() 给 body 打 narrowUI。 */
+  body.narrowUI #menu{padding:8px 10px 14px;}
+  body.narrowUI .menuWrap{flex-direction:column;flex-wrap:nowrap;gap:9px;width:100%;max-width:100%;min-width:0;margin:auto;}
+  body.narrowUI .menuLeft,body.narrowUI .menuRight{width:100%;max-width:100%;min-width:0;}
+  body.narrowUI #menu .btn,body.narrowUI #menu .btn.ghost{min-width:min(72vw,300px);}
+  body.narrowUI #menu .tips{width:min(74vw,330px);max-height:150px;}
   @media (max-width:780px){
     #net h1{font-size:19px;}
     #net .sub{max-width:88vw;}
@@ -5579,6 +5591,9 @@ function applyLayout(force){
   if(rot && !wasRot && layoutSeen) showPhysHint();
   layoutSeen = true;
   if(!rot) hidePhysHint();
+
+  // 舞台逻辑宽度小（手机竖屏旋转出的横屏 / 小屏）：UI 换成窄版，菜单两栏上下堆叠
+  document.body.classList.toggle('narrowUI', W < 700);
 
   if(changed){
     LW = W; LH = H; VW = W; VH = H;
