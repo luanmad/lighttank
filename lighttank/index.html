@@ -4921,6 +4921,22 @@ function applySnapshot(o){
     else { if(!k.isLocal){ k.x = d[0]; k.y = d[1]; } k.netInit = true; k.nx = d[0]; k.ny = d[1]; }
     if(o.nm && o.nm[i]) k.name = o.nm[i];
     if(d[12]) k.name = d[12];
+    /* 客端补音效：伤害是房主权威算的，客端这里只收到 hp / alive 的变化。
+       以前只更新数值、不发声，所以手机加入战斗后除了自己开炮什么都听不到
+       （命中、被打、击毁全在房主的 damage() 里播，客端根本走不到那段代码）。 */
+    var _prevHp = k.snapHp, _prevAlive = k.snapAlive;
+    k.snapHp = d[3]; k.snapAlive = !!d[4];
+    if(_prevHp != null && d[3] < _prevHp){
+      if(k.isLocal) sfxHit(0);                              /* 我自己挨打：闷撞 */
+      else {
+        /* 预测路径刚为这台车响过（guestHitFx），这里就别再叠一声 */
+        var _gt = SFX.gHitT && SFX.gHitT[k.id];
+        if(!_gt || (performance.now() - _gt) > 260) sfxHitFoe(panOf(k), attOf(k));   /* 别人被打中：duang */
+      }
+    }
+    if(_prevAlive === true && d[4] === 0){
+      sfxBoom(panOf(k), attOf(k));                          /* 有人被击毁：爆炸 */
+    }
     k.naim = d[2]; k.hp = d[3]; k.alive = !!d[4]; k.reload = d[5]; k.ammo = d[6]; k.kills = d[7]; k.deaths = d[8] || 0;
     if(d[14] != null) k.shield = d[14];          // 护盾（无敌）剩余毫秒也跟着房主，不然客端会一直闪白
     if(d[15] != null) k.nhull = d[15];           // 车头朝向（履带），炮塔和车体分开转
@@ -5007,6 +5023,15 @@ function syncBullets(list){
       for(j=0;j<G.tanks.length;j++) if(G.tanks[j].id === q[4]) own = G.tanks[j];
       pool.push({ x:q[0], y:q[1], vx:q[2], vy:q[3], owner:q[4], bounces:0, dist:2, age:0,
                   _used:true, color: own ? own.color : '#ffe9a8', isNet:true });
+      /* 别人开的炮：客端以前完全没声（开炮音只在开火者本地播）。
+         新出现的子弹才播一次，60ms 节流防止配对失败时连成一片。 */
+      if(own && !own.isLocal){
+        var _ft = (performance.now ? performance.now() : Date.now());
+        if(_ft - (NET.lastFoeFire || 0) > 60){
+          NET.lastFoeFire = _ft;
+          sfxFire(panOf(own), attOf(own));
+        }
+      }
     }
   }
   // 房主那边已经消失的子弹要清掉；但本地预测弹先留着 —— 房主收到输入到下发的这一个来回里，
@@ -5116,6 +5141,36 @@ function lagTip(on, text){
 }
 
 /* ---- 加入方：本地平滑 + 上传输入 ---- */
+/* 客端「看着像打中了就先响一声」：
+   客端不跑伤害判定（那是房主算的），命中音如果只等快照，公网一个来回 200ms+，
+   打出去半天没反馈，手感像打在棉花上。这里只播声音和火花，不掉血 ——
+   血还是房主算。窗口按目标 id 记 260ms，快照回来时不会再响第二声。 */
+function guestHitFx(){
+  if(!G || !G.bullets || !G.bullets.length) return;
+  var me = null;
+  for(var i=0;i<G.tanks.length;i++) if(G.tanks[i].isLocal){ me = G.tanks[i]; break; }
+  if(!me || !me.alive) return;
+  SFX.gHitT = SFX.gHitT || {};
+  var nowT = performance.now();
+  for(var bi=0; bi<G.bullets.length; bi++){
+    var b = G.bullets[bi];
+    if(b.owner !== me.id) continue;
+    for(var j=0;j<G.tanks.length;j++){
+      var tk = G.tanks[j];
+      if(!tk.alive || tk === me) continue;
+      var dx = tk.x - b.x, dy = tk.y - b.y;
+      var rr = TANK_R + 0.12;
+      if(dx*dx + dy*dy > rr*rr) continue;
+      if(!SFX.gHitT[tk.id] || nowT - SFX.gHitT[tk.id] > 260){
+        SFX.gHitT[tk.id] = nowT;
+        sfxHitFoe(panOf(tk), attOf(tk));
+        burst(b.x, b.y, 8, '#fff2c2');
+      }
+      break;
+    }
+  }
+}
+
 function netGuestTick(dt){
   /* 低帧率设备（手机掉帧 / 后台标签页）上，渲染 dt 会被截断在 50ms，自己的车就会「走一半又被拉回来」——
      这正是飘的来源。这里改用真实经过时间推进本地预测，最多补 0.2 秒。 */
@@ -5125,6 +5180,7 @@ function netGuestTick(dt){
   }
   var realDt = NET.gLast ? (nowT - NET.gLast) / 1000 : dt;
   NET.gLast = nowT;
+  try{ guestHitFx(); }catch(e){}          /* 打中的即时反馈，等快照太慢 */
   dt = Math.min(0.2, Math.max(1/240, realDt || dt));   // 只用真实经过时间，别混渲染 dt（会一帧多跑半步）
   var k = Math.min(1, dt * 42);   // 平滑别太肉：dt*26 时匀速车会一直拖后 0.19 格
   if(G) for(var si=0;si<G.tanks.length;si++){ if(G.tanks[si].shield > 0) G.tanks[si].shield = Math.max(0, G.tanks[si].shield - dt*1000); }
