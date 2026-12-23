@@ -2624,7 +2624,7 @@ function sfxHit(pan){
 function sfxHitFoe(pan, att){
   audioInit();
   if(!SFX.ctx || !SFX.on) return;
-  var a = Math.min(1.60, (att == null ? 1 : att) * 1.60);   // 命中反馈要听得见，单独抬一档（回退到合成版后实测偏轻，上限从 1.0 放到 1.6）
+  var a = Math.min(1.85, (att == null ? 1 : att) * 1.85);   // 命中反馈要听得见，单独抬一档（回退到合成版后偏轻，上限 1.6→1.85，配合 duang 加重）
   if(a < 0.42) return;                          // 太远就不响，省得远处一堆人互射像在摇铃
   var tn = (performance.now ? performance.now() : Date.now());
   if(tn - (SFX.hfT || 0) < 45) return;
@@ -2635,12 +2635,23 @@ function sfxHitFoe(pan, att){
     aTone(1750 + Math.random() * 420, 0.07, 'sine', 0.07 * a, 1450, 0, pan, 0.07, 0.002);
     return;
   }
-  var base = 1150 + Math.random()*320;
-  aTone(base, 0.17, 'triangle', 0.17*a, base*0.74, 0, pan, 0.12, 0.003);
-  aTone(base*1.62, 0.12, 'sine', 0.11*a, base*1.16, 0.004, pan, 0.10, 0.003);
-  aTone(base*2.43, 0.085, 'sine', 0.065*a, base*1.92, 0.006, pan, 0.08, 0.002);
-  aNoise(0.10, 0.22*a, 3300, 0, 1.5, pan, 'bandpass', 0.12);
-  aTone(118, 0.14, 'sine', 0.22*a, 60, 0, pan, 0.08, 0.004);
+  /* 「duang」主体：一声下坠的低频撞 + 带 Q 的金属共鸣尾。
+     以前是一串高频叮，听着清脆但不像"砸上了一块 15 吨的铁"。
+     层次（从重到轻）：
+       1 低频冲击   155Hz→46Hz 急速下滑，是 duang 的骨头
+       2 弹性二谐波 420Hz→130Hz，给金属回弹感
+       3 撞击噪声   2600→320Hz 低通带失真，负责"砸"的那一下
+       4 共鸣尾     330Hz 带 Q=7 的窄带噪声，duang 的"嗡"
+       5 高频叮     压低到 0.10，只当命中确认，不再抢主体
+       6 装甲尾音   96Hz→62Hz 短低音，让声音落地 */
+  var j = 1 + (Math.random() - 0.5) * 0.12;
+  aTone(155*j, 0.44, 'sine', 0.62*a, 46, 0, pan, 0.26, 0.003);          /* 1 低频冲击 */
+  aTone(420*j, 0.26, 'triangle', 0.20*a, 130, 0.004, pan, 0.18, 0.002); /* 2 弹性二谐波 */
+  aBlast(0.17, 0.36*a, 2600, 320, 5.5, 0, pan, 'lowpass', 0.18);        /* 3 撞击噪声 */
+  aNoise(0.34, 0.21*a, 330, 0.012, 7, pan, 'bandpass', 0.22);           /* 4 共鸣尾 */
+  var b2 = 1500 + Math.random()*380;
+  aTone(b2, 0.10, 'triangle', 0.10*a, b2*0.82, 0, pan, 0.08, 0.002);    /* 5 命中确认叮 */
+  aTone(96*j, 0.20, 'sine', 0.26*a, 62, 0.01, pan, 0.14, 0.004);        /* 6 装甲尾音 */
 }
 
 /* 坦克被打爆：三段结构 —— 起爆瞬态 → 主体轰炸 → 低频余震与碎片散落。
