@@ -227,16 +227,21 @@
   #iosGuide .gnote b{color:#ffdca6;}
   #iosGuide .btn{width:100%;margin-top:14px;padding:11px 12px;font-size:14px;min-width:0;}
   /* 击杀提示（右上角） */
-  #killfeed{position:fixed;right:4px;top:56px;z-index:16;width:168px;display:flex;flex-direction:column;align-items:flex-start;gap:4px;pointer-events:none;}
+  #killfeed{position:fixed;right:4px;top:56px;z-index:16;width:186px;display:flex;flex-direction:column;align-items:flex-start;gap:4px;pointer-events:none;}
   .kf{display:flex;align-items:center;gap:5px;font-size:10.5px;line-height:1.35;
     max-width:100%;width:max-content;padding:3px 7px 3px 0;border-radius:4px;background:rgba(6,10,16,.72);
     border:1px solid rgba(255,255,255,.07);color:#d6e6f4;opacity:0;transition:opacity .18s;
     white-space:nowrap;overflow:hidden;}
   .kf.show{opacity:1;}
   .kf .kbar{width:3px;align-self:stretch;border-radius:3px 0 0 3px;flex:0 0 auto;}
-  .kf b{font-weight:600;max-width:62px;overflow:hidden;text-overflow:ellipsis;}
-  .kf .vic{max-width:66px;overflow:hidden;text-overflow:ellipsis;}
+  .kf b{font-weight:600;max-width:54px;overflow:hidden;text-overflow:ellipsis;}
+  .kf .vic{max-width:54px;overflow:hidden;text-overflow:ellipsis;}
   .kf svg{flex:0 0 auto;opacity:.92;}
+  /* 两队对战时，击杀播报里带上"蓝/红"队标：否则一堆神兽名字看谁打谁全靠猜 */
+  .kf .tf{flex:0 0 auto;font-style:normal;font-size:8.5px;line-height:1;padding:2px 3px;border-radius:3px;
+    letter-spacing:0;}
+  .kf .tf.ca{color:#9fe4ff;background:rgba(79,210,255,.18);border:1px solid rgba(79,210,255,.45);}
+  .kf .tf.cb{color:#ffbfa4;background:rgba(255,122,61,.18);border:1px solid rgba(255,122,61,.45);}
   /* 战绩榜 */
   #board .bdwrap{width:min(560px,92vw);max-height:78%;overflow:auto;border-radius:14px;
     background:rgba(9,16,24,.95);border:1px solid rgba(255,255,255,.1);padding:14px 16px;}
@@ -1780,8 +1785,13 @@ function killFeedAdd(kT, vT){
              '<circle cx="7" cy="8" r="4.4" fill="none" stroke="#e2edf8" stroke-width="1.7"/>' +
              '<path d="M7 8h7.2" stroke="#e2edf8" stroke-width="2" stroke-linecap="round"/>' +
              '<circle cx="7" cy="8" r="1.1" fill="#e2edf8"/></svg>';
-  d.innerHTML = '<span class="kbar" style="background:' + kc + '"></span>' +
-                '<b style="color:' + kcol + '">' + esc(kn) + '</b>' + icon +
+  /* 两队对战时，名字前面挂一个"蓝/红"队标；混战没有队伍，一律不挂 */
+  var teamTag = function(t){
+    if(gameMode !== 'team' || !t || (t.team !== 0 && t.team !== 1)) return '';
+    return '<i class="tf ' + (t.team === 1 ? 'cb' : 'ca') + '">' + (t.team === 1 ? '红' : '蓝') + '</i>';
+  };
+  d.innerHTML = '<span class="kbar" style="background:' + kc + '"></span>' + teamTag(kT) +
+                '<b style="color:' + kcol + '">' + esc(kn) + '</b>' + icon + teamTag(vT) +
                 '<span class="vic" style="color:' + vcol + '">' + esc(vtxt) + '</span>';
   box.insertBefore(d, box.firstChild);
   requestAnimationFrame(function(){ d.classList.add('show'); });
