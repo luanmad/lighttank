@@ -1885,6 +1885,11 @@ function damage(t, from){
   if(t.hp <= 0){
     t.alive = false;
     t.deaths = (t.deaths || 0) + 1;
+    /* 阵亡瞬间：这辆车已经打出去、还在飞的炮弹一并作废 —— 死了就不会再伤到别人。
+       只打标记不直接 splice，避免打乱正在遍历 G.bullets 的循环；物理循环会把 dead 的弹清掉。 */
+    for(var _bi=0; _bi<G.bullets.length; _bi++){
+      if(G.bullets[_bi].owner === t.id) G.bullets[_bi].dead = true;
+    }
     onKillEvent(from, t.id);
     burst(t.x, t.y, 36, '#ffd479');
     burst(t.x, t.y, 18, t.color);
@@ -2149,6 +2154,7 @@ function bulletBlocked(px,py){
 function stepBullets(dt){
   for(var i=G.bullets.length-1; i>=0; i--){
     var b = G.bullets[i];
+    if(b.dead){ G.bullets.splice(i,1); continue; }   // 车主阵亡时被标记清掉的弹
     var seg = len(b.vx,b.vy) * dt;
     var n = Math.max(1, Math.ceil(seg / SUBSTEP));
     var sdt = dt / n;
@@ -2194,7 +2200,6 @@ function stepBullets(dt){
       for(var t2=0; t2<G.tanks.length; t2++){
         var tk = G.tanks[t2];
         if(!tk.alive) continue;
-        if(b.hitIds && b.hitIds.indexOf(tk.id) >= 0) continue;   // 这颗弹已经打过这辆车，别重复判
         // 自伤关闭：自己的子弹永远不打自己
         if(tk === ownTk && P.self != 1) continue;
         // 队友伤害关闭：子弹直接穿过同队的人
@@ -2223,13 +2228,7 @@ function stepBullets(dt){
         if(dx*dx + dy*dy < _rr*_rr){
           damage(tk, b.owner);
           burst(b.x, b.y, 8, '#fff2c2');
-          b.hitIds = b.hitIds || [];
-          if(b.hitIds.indexOf(tk.id) < 0) b.hitIds.push(tk.id);
-          /* 命中后弹的去留：
-             只是扣血（车还在）→ 弹停，避免一发弹反复啃同一辆；
-             把这辆车打爆了 → 弹从残骸里穿过去继续飞，还能击中后面/旁边的下一辆，
-             这样「一发弹打爆一辆、顺带再打爆另一辆」才可能发生。 */
-          if(tk.alive) dead = true;
+          dead = true;                     // 打中就消弹：这一发到此为止，不再往后穿
           break;
         }
       }
@@ -5044,6 +5043,11 @@ function applySnapshot(o){
     }
     if(_prevAlive === true && d[4] === 0){
       sfxBoom(panOf(k), attOf(k));                          /* 有人被击毁：爆炸 */
+      /* 这辆车阵亡了：它名下还在飞的弹（含我自己的预测弹）本地也一起清掉，
+         房主那边同一瞬间已经清了，别让画面里还飘着一颗"死人的炮"。 */
+      for(var _bi3=G.bullets.length-1;_bi3>=0;_bi3--){
+        if(G.bullets[_bi3].owner === k.id) G.bullets.splice(_bi3,1);
+      }
     }
     k.naim = d[2]; k.hp = d[3]; k.alive = !!d[4]; k.reload = d[5]; k.ammo = d[6]; k.kills = d[7]; k.deaths = d[8] || 0;
     if(d[14] != null) k.shield = d[14];          // 护盾（无敌）剩余毫秒也跟着房主，不然客端会一直闪白
