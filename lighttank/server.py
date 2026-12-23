@@ -139,6 +139,35 @@ FAVICON_SVG = (
 WS_LOCK = threading.Lock()
 WS_ROOMS = {}     # 房间码 -> {id(conn): conn}（conn 是 dict，不能直接塞进 set）
 
+# 中继日志：每帧都打会把终端刷爆、Windows 控制台还会拖慢转发，所以默认只每 5 秒打一行汇总。
+# 要逐帧看就设环境变量 TANK_WS_LOG=1（或启动时加 --ws-log）。
+WS_VERBOSE = os.environ.get("TANK_WS_LOG", "").strip().lower() in ("1", "true", "on", "yes")
+WS_STAT = {}      # 房间码 -> [条数, 字节数]
+
+
+def _ws_stat(room, nbytes):
+    with WS_LOCK:
+        st = WS_STAT.setdefault(room, [0, 0])
+        st[0] += 1
+        st[1] += nbytes
+
+
+def _ws_report_loop():
+    while True:
+        time.sleep(5.0)
+        with WS_LOCK:
+            snap = {k: tuple(v) for k, v in WS_STAT.items() if v[0]}
+            for k in list(WS_STAT):
+                WS_STAT[k] = [0, 0]
+            live = sum(len(v) for v in WS_ROOMS.values())
+        if snap:
+            parts = ["%s: %d 条 / %.1f KB" % (k, c, b / 1024.0) for k, (c, b) in snap.items()]
+            print("[ws] 近 5 秒转发 —— " + "；".join(parts) + "；在线连接 %d" % live,
+                  file=sys.stderr, flush=True)
+
+
+threading.Thread(target=_ws_report_loop, daemon=True).start()
+
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
 
@@ -288,7 +317,11 @@ class Handler(SimpleHTTPRequestHandler):
                     continue
                 with WS_LOCK:
                     targets = [c for cid, c in WS_ROOMS.get(room, {}).items() if cid != id(conn)]
-                print("[ws] relay", room, "->", len(targets), "targets", len(data), "bytes", file=sys.stderr, flush=True)
+                if WS_VERBOSE:
+                    print("[ws] relay", room, "->", len(targets), "targets", len(data), "bytes",
+                          file=sys.stderr, flush=True)
+                else:
+                    _ws_stat(room, len(data))
                 for c in targets:
                     _ws_write(c["wf"], c["lock"], 0x1, data)
         except (BrokenPipeError, ConnectionResetError, OSError):
@@ -485,7 +518,12 @@ def main():
     ap.add_argument("--http", action="store_true", help="用普通 http 起（手机上无法禁止息屏/全屏）")
     ap.add_argument("--cert", default="", help="自定义证书路径")
     ap.add_argument("--key", default="", help="自定义私钥路径")
+    ap.add_argument("--ws-log", action="store_true", help="逐帧打印 WebSocket 中继日志（排查丢包时用，默认只每 5 秒汇总一行）")
     args = ap.parse_args()
+
+    global WS_VERBOSE
+    if args.ws_log:
+        WS_VERBOSE = True
 
     if not os.path.exists(os.path.join(ROOT, "index.html")):
         print("!! 没找到 index.html：请把本文件和坦克对战页面放在同一个文件夹里")
