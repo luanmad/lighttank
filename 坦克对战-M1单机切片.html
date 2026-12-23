@@ -2302,6 +2302,11 @@ function burst(x,y,n,color){
 /* =========================================================
    7.4 音效（全部用 WebAudio 现场合成，不加载任何音频文件）
    ========================================================= */
+/* 素材开关：哪些音效使用玩家提供的真实素材。
+   hit = 击中但没打爆（含自己挨打 / 打中别人），玩家要求用回原来的合成版，所以置 false；
+   想切回真实素材只要把 false 改成 true，代码里两条路径都还在。 */
+var SND_USE = { fire:true, hit:false, boom:true };
+
 var SFX = { ctx:null, out:null, comp:null, on:true, eng:null, verb:null };
 
 function audioInit(){
@@ -2560,7 +2565,7 @@ function sfxFire(pan, att){
   var full = SFX.fc <= 5 && a > 0.86;   // 只有自己开火走完整版，别人的走精简版
   var j = 1 + (Math.random() - 0.5) * 0.14;
   /* 有玩家给的开炮样本就用样本：自己开火全量，别人开火/拥挤时截短压低 */
-  if(SFX.buf && SFX.buf.fire){
+  if(SND_USE.fire && SFX.buf && SFX.buf.fire){
     playSmp('fire', pan, a, full ? SMP_CFG.fire : SMP_CFG.fireFar);
     if(full) aNoise(0.012, 0.45 * a, 7000, 0, 0.6, pan, 'highpass', 0.06);   /* 补一层出膛高频瞬态 */
     return;
@@ -2601,7 +2606,7 @@ function sfxHit(pan){
   if(tn - (SFX.hT || 0) < 55) return;          // 连击时别叠成一串杂音
   SFX.hT = tn;
   /* 玩家样本：低通压到 900Hz + 音高略降，听感是砸在自己铁皮上的闷响 */
-  if(SFX.buf && SFX.buf.hit){ playSmp('hit', pan, 1); return; }
+  if(SND_USE.hit && SFX.buf && SFX.buf.hit){ playSmp('hit', pan, 1); return; }
   // 1) 撞击主体：低通噪声，短促
   aBlast(0.20, 0.60, 1900, 240, 4.2, 0, pan, 'lowpass', 0.20);
   // 2) 车体闷响（低频撞，给"重量"）
@@ -2619,13 +2624,13 @@ function sfxHit(pan){
 function sfxHitFoe(pan, att){
   audioInit();
   if(!SFX.ctx || !SFX.on) return;
-  var a = Math.min(1, (att == null ? 1 : att) * 1.35);   // 命中反馈要听得见，单独抬一档
-  if(a < 0.3) return;                           // 太远就不响，省得远处一堆人互射像在摇铃
+  var a = Math.min(1.60, (att == null ? 1 : att) * 1.60);   // 命中反馈要听得见，单独抬一档（回退到合成版后实测偏轻，上限从 1.0 放到 1.6）
+  if(a < 0.42) return;                          // 太远就不响，省得远处一堆人互射像在摇铃
   var tn = (performance.now ? performance.now() : Date.now());
   if(tn - (SFX.hfT || 0) < 45) return;
   SFX.hfT = tn;
   /* 玩家样本复用 hit：抬高音高、放开高音，再留一条短叮当命中确认 */
-  if(SFX.buf && SFX.buf.hit){
+  if(SND_USE.hit && SFX.buf && SFX.buf.hit){
     playSmp('foe', pan, a);
     aTone(1750 + Math.random() * 420, 0.07, 'sine', 0.07 * a, 1450, 0, pan, 0.07, 0.002);
     return;
@@ -2748,7 +2753,7 @@ function sfxBoom(pan, att, style){
   audioInit();
   if(!SFX.ctx || !SFX.on) return;
   /* 有玩家样本就用样本（style 显式指定时才走合成版，方便对比试听） */
-  if(!style && playSmp('boom', pan, att)) return;   /* 有玩家样本就用样本，显式指定 style 才走合成版 */
+  if(!style && SND_USE.boom && playSmp('boom', pan, att)) return;   /* 有玩家样本就用样本，显式指定 style 才走合成版 */
   var P = BOOM_PROF[style] || BOOM_PROF.std;
   var tn = (performance.now ? performance.now() : Date.now());
   var crowd = 0;
