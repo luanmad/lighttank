@@ -18,6 +18,10 @@
     position:fixed;inset:0;width:100%;overscroll-behavior:none;overscroll-behavior-y:none;
     font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans SC",system-ui,sans-serif;
     color:#e8eef6;touch-action:none;user-select:none;-webkit-user-select:none;}
+  /* 手机端在豆包/微信这类宿主 App 里玩时，长按画面会弹宿主自己的「拷贝/查询/翻译/学习」划词菜单，
+     那是 App 原生层接管文本选择的结果，跟游戏无关。这里把整页文字都设成不可选 + 关掉长按气泡，
+     再用 selectstart/contextmenu 兜一道；输入框（含输入浮层）另有 !important 的 text 规则放行。 */
+  body *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;}
   /* 用 absolute 而不是 fixed：安卓 Chrome 地址栏一收一放，fixed 层会整体上下跳（画面"晃"），
      absolute 相对被锁死的 body，地址栏怎么动画面都不动。 */
   #cv{position:absolute;inset:0;display:block;width:100%;height:100%;}
@@ -6757,6 +6761,28 @@ $('nickInput').value = MYNAME || '';
    所以这里不再指望原输入框自己弹键盘：手机上一律把它搬到 body 直属的干净浮层里去打字，
    打完写回原来的 input 并触发它原来的 input / change 逻辑（保存、应用规则都照旧）。
    桌面端（鼠标）完全不接管，保持原来的直接输入。 */
+/* 宿主 App 里长按画面会被原生层划词，弹「拷贝/查询/翻译/学习」一条菜单，把摇杆和开火都挡住了。
+   CSS 的 user-select:none 挡得住一部分，剩下靠这里兜：不让 selectstart/contextmenu 发生，
+   并且一旦划出选区就立刻清掉（输入框里自己的选区要留着）。 */
+(function(){
+  function isField(t){
+    if(!t) return false;
+    var n = t.tagName;
+    return n === 'INPUT' || n === 'TEXTAREA' || t.isContentEditable;
+  }
+  document.addEventListener('selectstart', function(e){
+    if(!isField(e.target)) e.preventDefault();
+  }, true);
+  document.addEventListener('contextmenu', function(e){
+    if(!isField(e.target)) e.preventDefault();
+  }, true);
+  document.addEventListener('selectionchange', function(){
+    if(isField(document.activeElement)) return;
+    var sel = window.getSelection && window.getSelection();
+    if(sel && !sel.isCollapsed){ try{ sel.removeAllRanges(); }catch(err){} }
+  });
+})();
+
 (function kbdFallback(){
   if(!isCoarse()) return;                     // 桌面不接管
   var layer = document.createElement('div');
