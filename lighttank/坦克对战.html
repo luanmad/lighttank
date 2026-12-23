@@ -263,6 +263,28 @@
      点了不出光标、也不弹输入法 —— 这是「点输入框没反应」最常见的一条。 */
   input,textarea{-webkit-user-select:text !important;user-select:text !important;
     touch-action:auto !important;-webkit-touch-callout:none;cursor:text;}
+  /* 手机输入浮层：天上掉下来的一个干净弹层，不隶属于任何 .overlay（那边有 translateZ(0) 合成层，
+     Android WebView 里带 transform 的祖先会让输入框「有焦点但不弹输入法」）。
+     这里刻意不写 transform / backdrop-filter / filter，保持最朴素的 fixed 定位。 */
+  /* 注意：这里刻意用「常驻 flex + opacity 切换」而不是 display:none 切换。
+     display 从 none 变 flex 的同一帧里 focus() 在安卓上会失败（还没布局），
+     opacity 0/1 不触发布局，输入框始终是"可聚焦的"，点了立刻就能拿到光标。 */
+  #kbdLayer{position:fixed;left:0;top:0;right:0;bottom:0;z-index:200;display:flex;
+    align-items:flex-start;justify-content:center;background:rgba(3,7,11,.74);padding:12vh 14px 14px;
+    opacity:0;pointer-events:none;-webkit-user-select:auto;user-select:auto;}
+  #kbdLayer.on{opacity:1;pointer-events:auto;}
+  #kbdBox{width:min(94vw,430px);background:#0f1a25;border:1px solid rgba(120,180,220,.4);
+    border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px;
+    box-shadow:0 18px 46px rgba(0,0,0,.65);}
+  #kbdBox .kt{font-size:12px;color:#9fbdd4;letter-spacing:1px;}
+  #kbdInput{width:100%;height:46px;line-height:46px;padding:0 12px;border-radius:10px;font-size:17px;
+    color:#eaf4ff;background:rgba(255,255,255,.09);border:1px solid rgba(120,180,220,.5);outline:none;
+    -webkit-user-select:text !important;user-select:text !important;touch-action:auto !important;}
+  #kbdBtns{display:flex;gap:8px;justify-content:flex-end;}
+  #kbdBtns button{padding:9px 18px;border-radius:10px;font-size:13.5px;cursor:pointer;
+    background:rgba(255,255,255,.07);color:#cfe3f2;border:1px solid rgba(120,180,220,.28);}
+  #kbdBtns button#kbdOk{background:rgba(79,210,255,.2);border-color:#4fd2ff;color:#c8f2ff;}
+  #kbdTip{font-size:11px;color:#7d95a9;line-height:1.6;}
   #nickInput{width:158px;min-height:30px;padding:6px 9px;border-radius:8px;font-size:12px;color:#dceaf6;
     background:rgba(255,255,255,.06);border:1px solid rgba(120,180,220,.25);outline:none;}
   #nickInput::placeholder{color:#6d8398;}
@@ -6724,6 +6746,136 @@ $('nickInput').value = MYNAME || '';
   }
   var list = document.querySelectorAll('input,textarea');
   for(var i=0;i<list.length;i++) grab(list[i]);
+})();
+
+/* ========== 手机软键盘兜底：输入浮层 ==========
+   真机反馈「安卓上点昵称 / 自定义时长，键盘不出来」。
+   链路上能查到的、会导致这个现象的只有两类：
+     ① 输入框待在带 transform 的合成层里（.overlay 有 transform:translateZ(0)），
+        Android WebView 上焦点能拿到、但输入法不启动；
+     ② 页面 viewport 锁了缩放时，个别内核不给 input 起输入法。
+   所以这里不再指望原输入框自己弹键盘：手机上一律把它搬到 body 直属的干净浮层里去打字，
+   打完写回原来的 input 并触发它原来的 input / change 逻辑（保存、应用规则都照旧）。
+   桌面端（鼠标）完全不接管，保持原来的直接输入。 */
+(function kbdFallback(){
+  if(!isCoarse()) return;                     // 桌面不接管
+  var layer = document.createElement('div');
+  layer.id = 'kbdLayer';
+  layer.innerHTML = '<div id="kbdBox">' +
+      '<div class="kt" id="kbdTitle">输入</div>' +
+      '<input id="kbdInput" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done">' +
+      '<div id="kbdTip" style="display:none">键盘没弹出来？点下面输入框再点一次，或直接点「确定」保存。</div>' +
+      '<div id="kbdBtns"><button id="kbdCancel" type="button">取消</button>' +
+      '<button id="kbdOk" type="button">确定</button></div></div>';
+  document.body.appendChild(layer);
+  var inp = document.getElementById('kbdInput');
+  var titleEl = document.getElementById('kbdTitle');
+  var target = null, origVal = '', numeric = false;
+
+  function emit(el, type){
+    try{ el.dispatchEvent(new Event(type, { bubbles:true })); }catch(e){}
+  }
+  var openedAt = 0;
+  var pinCount = 0;
+  function open(el, label){
+    target = el; origVal = el.value || ''; pinCount = 0;
+    numeric = (el.type === 'number') || el.getAttribute('inputmode') === 'numeric';
+    titleEl.textContent = label || '输入';
+    inp.type = numeric ? 'tel' : 'text';        // number 键盘在部分安卓浏览器不弹，用 tel 更稳
+    inp.inputMode = numeric ? 'numeric' : 'text';
+    inp.value = origVal;
+    layer.classList.add('on');
+    openedAt = Date.now ? Date.now() : +new Date();
+    // focus 必须在用户手势的同步栈里（本函数由 click 直接调用）；
+    // 扔进 setTimeout 安卓会当成非用户操作，键盘照样不弹。
+    try{ inp.focus({ preventScroll:true }); }catch(e){ try{ inp.focus(); }catch(e2){} }
+    try{ inp.setSelectionRange(0, inp.value.length); }catch(e){}   // 全选：直接打字就是"重设"，不会接在旧名字后面
+    /* 真机上如果连浮层里的输入框都拿不到焦点，给一句人话，别让人对着一个没反应的框发呆 */
+    var tipEl = document.getElementById('kbdTip');
+    if(tipEl) tipEl.style.display = 'none';
+    setTimeout(function(){
+      if(!target) return;
+      if(document.activeElement !== inp && tipEl) tipEl.style.display = 'block';
+    }, 900);
+  }
+  function writeBack(){
+    if(!target) return;
+    var v = String(inp.value == null ? '' : inp.value);
+    if(numeric){
+      v = v.replace(/[^\d]/g, '').slice(0, 3);   // 自定义时长只要数字
+      if(v !== inp.value) inp.value = v;
+    }
+    target.value = v;
+    emit(target, 'input');
+  }
+  function close(commit){
+    if(target){
+      if(!commit){ target.value = origVal; emit(target, 'input'); }
+      emit(target, 'change');
+      try{ target.blur(); }catch(e){}
+    }
+    target = null;
+    try{ inp.blur(); }catch(e){}
+    layer.classList.remove('on');
+  }
+  /* 浮层是在手指按下之后才出现的，于是这一次 tap 的后续 click 会落到浮层自己身上
+     （实测事件序列：focus kbdInput → out kbdInput → click kbdBox），
+     浏览器把焦点从输入框挪走，键盘当场就缩回去了。
+     所以打开后的 450ms 里，任何落在浮层上的按下都拦掉默认聚焦行为，把焦点留给输入框。 */
+  layer.addEventListener('pointerdown', function(e){
+    if(e.target === inp) return;
+    var now = Date.now ? Date.now() : +new Date();
+    if(now - openedAt < 450){ e.preventDefault(); }
+  }, true);
+  layer.addEventListener('click', function(){
+    if(target && document.activeElement !== inp){
+      try{ inp.focus({ preventScroll:true }); }catch(e){ try{ inp.focus(); }catch(e2){} }
+    }
+  }, true);
+  /* 这一下 tap 的尾巴在部分内核实测会把焦点从输入框上再踢一次（focusin 紧跟着 focusout），
+     键盘于是刚弹就缩。这里做有限次的"钉住"：只在自己刚打开、且焦点莫名跑到 body 时补回来，
+     最多补 3 次，用户主动点别处（确定/取消/背景）时 target 已清空，不会再抢。 */
+  inp.addEventListener('focusout', function(){
+    if(!target) return;
+    if(pinCount >= 3) return;
+    pinCount++;
+    setTimeout(function(){
+      if(target && document.activeElement !== inp){
+        try{ inp.focus({ preventScroll:true }); }catch(e){ try{ inp.focus(); }catch(e2){} }
+      }
+    }, 0);
+  });
+  inp.addEventListener('input', writeBack);
+  inp.addEventListener('keydown', function(e){ if(e.key === 'Enter'){ e.preventDefault(); close(true); } });
+  // 键盘被系统收起后，用户再点输入框还能把输入法叫回来
+  inp.addEventListener('click', function(){ try{ inp.focus(); }catch(e){} });
+  document.getElementById('kbdOk').addEventListener('click', function(){ close(true); });
+  document.getElementById('kbdCancel').addEventListener('click', function(){ close(false); });
+  /* 浮层是盖在手指所点位置上的，打开的那一下点击会紧跟着落在背景上 —— 400ms 内的背景点击一律忽略，
+     否则刚打开就被自己关掉。 */
+  layer.addEventListener('click', function(e){
+    if(e.target !== layer) return;
+    var now = Date.now ? Date.now() : +new Date();
+    if(now - openedAt < 400) return;
+    close(false);
+  });
+
+  /* 点原输入框 → 直接开浮层，不让焦点落回原来那个（落在里面就会触发"有焦点没键盘"的死路） */
+  [[$('nickInput'), '设置昵称'], [$('lobNick'), '设置昵称'], [$('timeCustom'), '自定义总时长（分钟 1-99）']]
+    .forEach(function(pair){
+      var el = pair[0]; if(!el) return;
+      el.setAttribute('readonly', 'readonly');   // 手机上不再让系统直接编辑这个框
+      el.style.caretColor = 'transparent';
+      /* 不能拦 pointerdown / touchstart —— Chromium 里拦了就不会再派发 click，
+         而 focus 必须在 click 这个真正的用户手势里做，键盘才会理你。
+         所以：让系统照常点一下（它会 focus 这个只读框），我们在 focus 里立刻把它 blur 掉，
+         然后在 click 里开浮层并 focus 浮层里的输入框。 */
+      el.addEventListener('focus', function(){ try{ el.blur(); }catch(e){} }, true);
+      el.addEventListener('click', function(e){
+        e.preventDefault(); e.stopPropagation();
+        open(el, pair[1]);
+      }, true);
+    });
 })();
 
 $('nickInput').addEventListener('keydown', function(e){ if(e.key === 'Enter') this.blur(); });
