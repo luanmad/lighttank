@@ -252,7 +252,12 @@
   .bdhd .bs{width:52px;text-align:right;}
   .bdhd .bk{width:44px;text-align:right;}
   #nickRow{display:flex;align-items:center;gap:8px;margin:2px 0 4px;}
-  #nickInput{width:158px;padding:6px 9px;border-radius:8px;font-size:12px;color:#dceaf6;
+  /* 输入框必须能从 body 的 user-select:none / touch-action:none 里解出来。
+     安卓 WebView（含微信/QQ 的 X5 内核）里，input 继承 -webkit-user-select:none 时
+     点了不出光标、也不弹输入法 —— 这是「点输入框没反应」最常见的一条。 */
+  input,textarea{-webkit-user-select:text !important;user-select:text !important;
+    touch-action:auto !important;-webkit-touch-callout:none;cursor:text;}
+  #nickInput{width:158px;min-height:30px;padding:6px 9px;border-radius:8px;font-size:12px;color:#dceaf6;
     background:rgba(255,255,255,.06);border:1px solid rgba(120,180,220,.25);outline:none;}
   #nickInput::placeholder{color:#6d8398;}
   #nickSave{width:auto;padding:0 10px;font-size:12px;}
@@ -294,7 +299,7 @@
   .mapb.on{border-color:#4fd2ff;box-shadow:0 0 10px rgba(79,210,255,.45);}
   #mapNow{color:#bff0ff;}
   #timeCustomRow{display:flex;align-items:center;gap:5px;}
-  #timeCustom{width:66px;height:26px;text-align:center;border-radius:8px;font-size:12px;
+  #timeCustom{width:66px;height:30px;text-align:center;border-radius:8px;font-size:12px;
     color:#dceaf6;background:rgba(255,255,255,.06);border:1px solid rgba(120,180,220,.25);outline:none;
     -moz-appearance:textfield;appearance:textfield;}
   #timeCustom::-webkit-outer-spin-button,#timeCustom::-webkit-inner-spin-button{-webkit-appearance:none;margin:0;}
@@ -597,7 +602,7 @@
       <h1>坦 克 对 战</h1>
       <div class="sub">子弹会反弹，也会打到自己</div>
       <div id="nickRow"><span class="cnthd" style="margin:0">昵称</span>
-        <input id="nickInput" maxlength="20" placeholder="20 字以内" autocomplete="off">
+        <input id="nickInput" type="text" inputmode="text" enterkeyhint="done" maxlength="20" placeholder="20 字以内" autocomplete="off" autocapitalize="off" spellcheck="false">
         <div class="numctl" id="nickSave">存</div></div>
       <div class="cnthd">模式</div>
       <div class="cntrow" id="modeRow">
@@ -5570,6 +5575,9 @@ function setFlat(v){
 
 var _pendLayout = false;
 function applyLayout(force){
+  // 正在输入（昵称 / 自定义时长）：这时候重排舞台会把软键盘顶掉，直接跳过
+  var AE = document.activeElement;
+  if(!force && AE && (AE.tagName === 'INPUT' || AE.tagName === 'TEXTAREA')) return;
   /* 对局打起来以后绝对不重建画布：iOS 地址栏一伸缩 innerHeight 就跳，重建一次整幅画面就闪一下，
      连着重建成"抖得没法玩"。要改布局等这一局结束。 */
   if(!force && running && G && !G.over && (mode === 'net' || mode === 'bot' || mode === 'duo')){
@@ -6593,6 +6601,26 @@ $('nickInput').addEventListener('input', function(){
   setName(v);                       // 边打边存，切换页面/刷新都还在
 });
 $('nickInput').value = MYNAME || '';
+/* 安卓（尤其 WebView / X5 内核）里，输入框压在旋转过的舞台上时，
+   手指点上去偶发不拿焦点、不弹输入法。这里主动补一次 focus，并在抬手后
+   再补一次（X5 上经常要第二次才真正唤起键盘）。不 preventDefault，避免把点击吞掉。 */
+(function focusGuard(){
+  function grab(el){
+    if(!el || el.disabled || el.readOnly) return function(){};
+    var doFocus = function(){
+      if(document.activeElement === el) return;
+      try{ el.focus({preventScroll:true}); }
+      catch(err){ try{ el.focus(); }catch(e2){} }
+    };
+    el.addEventListener('pointerdown', doFocus);
+    el.addEventListener('touchend', function(){ setTimeout(doFocus, 60); }, {passive:true});
+    el.addEventListener('click', function(){ if(document.activeElement !== el) setTimeout(doFocus, 30); });
+    return doFocus;
+  }
+  var list = document.querySelectorAll('input,textarea');
+  for(var i=0;i<list.length;i++) grab(list[i]);
+})();
+
 $('nickInput').addEventListener('keydown', function(e){ if(e.key === 'Enter') this.blur(); });
 
 $('btnMute').addEventListener('click', function(){
