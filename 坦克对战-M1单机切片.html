@@ -1107,8 +1107,11 @@ function newRound(){
     G.tanks.push(makeTank(1, SPAWNS[0][0], SPAWNS[0][1], COLORS[0], false, '房主', NET.role === 'host', 0));
     G.tanks.push(makeTank(2, SPAWNS[1][0], SPAWNS[1][1], COLORS[1], false, '玩家2', NET.role === 'guest', 1));
   } else {
-    G.tanks.push(makeTank(1, SPAWNS[0][0], SPAWNS[0][1], COLORS[0], false, '1P', true));
-    G.tanks.push(makeTank(2, SPAWNS[1][0], SPAWNS[1][1], COLORS[1], false, '2P', true));
+    /* 同屏双人：两台车必须分属不同队伍（0 / 1）。
+       以前都传了 team 默认值 0，damage() 里"同队互不扣血"这条保护就把 1P 打 2P 全挡掉了 ——
+       子弹照飞、命中判定命中了，但血一格不掉，看起来就是"打中没反应"。 */
+    G.tanks.push(makeTank(1, SPAWNS[0][0], SPAWNS[0][1], COLORS[0], false, '1P', true, 0));
+    G.tanks.push(makeTank(2, SPAWNS[1][0], SPAWNS[1][1], COLORS[1], false, '2P', true, 1));
   }
   /* 出生点兜底校验：红队就该在右侧、蓝队就该在左侧。
      万一某条路径（中途加入 / 换队 / 名单错位）把队伍和出生区域搞反了，
@@ -2342,6 +2345,7 @@ function audioInit(){
   SFX.out.connect(SFX.comp);
   SFX.comp.connect(SFX.ctx.destination);
   startEngine();
+  loadBoomSample();          // 解码玩家提供的爆炸声（异步，没好之前先用合成版兜底）
 }
 
 function verbSend(amt){
@@ -2627,6 +2631,9 @@ function sfxHitFoe(pan, att){
      punch 更炸（瞬态和主体更冲、碎片更多、尾音收短）
      deep  更沉（超低音拉长压低、碎片减少、高频收敛）
      far   更闷更远（砍掉高频起爆点、整体下压、混响拉满、尾音最长） */
+/* 玩家提供的爆炸声：内嵌成 base64，不额外请求文件（单文件版照样能用）。
+   原始 0.44s / 峰值只有 32%，解码后按峰值自动归一化到 0.92，不然打起来几乎听不见。 */
+var BOOM_B64 = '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uQEApyABEBSaaYWiagCZYKGC2TyOeePLiYvFQs0lhRXRJU8Uo4UVeM7tNGeO3LozJmRnvupqGHw2DLAG//tSxEeACjCpRU2kaMFLkqippgysUN9O14cKrX6SY8XkVXlHtyiLYP+xFQBOwAKW24M340BCEsZATmW4Hqc0EsSjYrMLTslrXzlxX7zzINBJ4vq500PPgIWQFQmw0NKkhEIQVJVgE6cBIenMdbT974re9qmtd0G0paYW+NXVFgnbrbG447IBBAlxGkg4lchRxGTHeniSd+fzCj3ujwtC1K28RUIMpZhkFW5Qrn3OoTiPVJ8hEkBcY6coCLawYaKZJhQceagotsf09lQAJYAADLj/+1LEUwAKgF9DTLBlgS+UrDTzDc4AQEHnNh1kGWOYwSTTrvgyGPuBYsFQ/Fgrpn1pih+YPLejiWX66HeCFH5LMK1r9hmvyl7cp421sJHf6zbX+b1m81zmDsjG6v99ov+boFWXS2OSSSARwtYxWMsoA3FOcboUR0HSjGJ6uoyjWVCqJWq2ldzCiMFTpGFGrU8aQ8GUq07c764GZWp/T2BAiG0slfgJS3NU04fRMvvAvRVVAvvYItxwACNVVE+MkHi2AVLQEAbADOICAW3URBC1gf/7UsRhAApQRT1N5YDJPpMsNPGaZkaNAlE7Zz0eX/kZZaWVmQ3//ZykjzDvm1iWJRNIHDQASdCosNRSOnZ2nCbZQ01qBiCeKHQiE5ZLZHHGfgK0xxngIajQsW1hMKZkc1dCfTLolCR03BNWCyDb2Wesyce+LVM0Qc1gFB8Rmh5W6ZoqASV2MQz3LR1iOQJhUvDz2y4gSWqWS222663agUCgMKnZkXKnUhZWXUfFkkmVweEQexGf4xhoKlcFwrSbqdYXM1FHOKMJQThvkgd5W79Y//tSxG2ASnyRQ0wwxSEoC6v2npAGHGhafi1tE2wsb+NUsCGHAW9nacRs4pGrmmsqsyFAqEPUeouq5piJr73uVnOhWOCjV7P////////+oFY4KNnjqxkif//////////q9jjsjyIr38dkef/8BnwQL3GvZ0a5EcRov8BL0Ciymmv8yKQjHYyv4/4BkwPEUWwNiwF3AebVPwN4gIDA1JAODX+GQgbDA2yEIQbh/8QBD2gbiD1hnQxT/+LaM8GrhkiNFAkQ//ywOcQ9Mc0jDUvDp///+1LEfIATFT9duYeAEhQ0I0M5MAD/L0dRqbDpSLpHIv///5DUkSORkNMkiHGJqQ0yNv////ykiamNTEFNRTMuMTAwVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVf/7UsRLg8AAAaQcAAAgAAA0gAAABFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV';
 var BOOM_PROF = {
   std:   { crack:0.46, b1:[0.34,0.78,5400,240,5.6,0.26], b2:[0.64,0.56,1300, 85,3.2,0.34],
            fire:[0.52,0.28,1900], sub:[70,20,1.10,0.56,0.008], infra:[38,17,0.95,0.26],
@@ -2641,9 +2648,55 @@ var BOOM_PROF = {
            fire:[0.70,0.12,900],  sub:[56,17,1.55,0.44,0.014], infra:[30,14,1.60,0.24],
            sh:0, shv:0,    fall:[0.95,0.15,420,60,0.20], tail:[2.20,0.15,210], vb:0.95 }
 };
+/* 解码内嵌样本（一次），同时算出归一化增益 */
+function loadBoomSample(){
+  if(!SFX.ctx || SFX.boomBuf || SFX.boomLoading || !BOOM_B64) return;
+  SFX.boomLoading = true;
+  try{
+    var bin = atob(BOOM_B64), n = bin.length, u8 = new Uint8Array(n);
+    for(var i=0;i<n;i++) u8[i] = bin.charCodeAt(i);
+    SFX.ctx.decodeAudioData(u8.buffer, function(buf){
+      var d = buf.getChannelData(0), pk = 0;
+      for(var i2=0;i2<d.length;i2++){ var v = Math.abs(d[i2]); if(v > pk) pk = v; }
+      SFX.boomBuf = buf;
+      SFX.boomNorm = pk > 0.01 ? Math.min(3.4, 0.92 / pk) : 1;
+      SFX.boomLoading = false;
+    }, function(){ SFX.boomLoading = false; });
+  }catch(e){ SFX.boomLoading = false; }
+}
+
+/* 用玩家给的样本当爆炸声：音高每声随机 ±6%，远/近音量不同，末尾补一点低频余韵。
+   样本只有 0.44 秒，不补低频的话炸完就"咔"地断了，缺一口气。 */
+function playBoomSample(pan, att){
+  var tn = (performance.now ? performance.now() : Date.now());
+  var crowd = 0;
+  if(tn - (SFX.bT || 0) < 200) crowd = 1;
+  SFX.bT = tn;
+  var a = (att == null ? 1 : att);
+  var src = SFX.ctx.createBufferSource();
+  src.buffer = SFX.boomBuf;
+  src.playbackRate.value = 0.94 + Math.random() * 0.12;
+  var g = SFX.ctx.createGain();
+  g.gain.value = (SFX.boomNorm || 1) * (crowd ? 0.55 : 0.92) * Math.max(0.22, a);
+  src.connect(g);
+  var pn = panNode(pan);
+  if(pn){ g.connect(pn); pn.connect(SFX.out); } else g.connect(SFX.out);
+  var vs = verbSend(0.16 + (1 - a) * 0.5);   // 越远混响越多，像从场地另一头传过来
+  if(vs) g.connect(vs);
+  src.start(0);
+  src.onended = function(){ try{ src.disconnect(); g.disconnect(); if(pn) pn.disconnect(); }catch(e){} };
+  // 余韵：一声 50Hz 的低频 + 一点低频噪声，把 0.44 秒的尾巴接长
+  if(!crowd){
+    aTone(52, 0.62, 'sine', 0.20 * Math.max(0.3, a), 25, 0.02, pan, 0.26, 0.01);
+    aNoise(0.55, 0.10 * Math.max(0.3, a), 300, 0.05, 0.5, pan, 'lowpass', 0.30);
+  }
+}
+
 function sfxBoom(pan, att, style){
   audioInit();
   if(!SFX.ctx || !SFX.on) return;
+  /* 有玩家样本就用样本（style 显式指定时才走合成版，方便对比试听） */
+  if(SFX.boomBuf && !style){ playBoomSample(pan, att); return; }
   var P = BOOM_PROF[style] || BOOM_PROF.std;
   var tn = (performance.now ? performance.now() : Date.now());
   var crowd = 0;
