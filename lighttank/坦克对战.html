@@ -2607,16 +2607,23 @@ function sfxHit(pan){
   SFX.hT = tn;
   /* 玩家样本：低通压到 900Hz + 音高略降，听感是砸在自己铁皮上的闷响 */
   if(SND_USE.hit && SFX.buf && SFX.buf.hit){ playSmp('hit', pan, 1); return; }
-  // 1) 撞击主体：低通噪声，短促
-  aBlast(0.20, 0.60, 1900, 240, 4.2, 0, pan, 'lowpass', 0.20);
-  // 2) 车体闷响（低频撞，给"重量"）
-  aTone(92, 0.24, 'sine', 0.46, 42, 0, pan, 0.16, 0.004);
-  // 3) 装甲被撞凹的金属声：两条非谐波，快衰减
-  var b = 620 + Math.random()*180;
-  aTone(b, 0.13, 'triangle', 0.16, b*0.7, 0.002, pan, 0.12, 0.002);
-  aTone(b*1.71, 0.09, 'sine', 0.09, b*1.2, 0.004, pan, 0.10, 0.002);
-  // 4) 舱内回声：被打完那一下的"嗡嗡"
-  aNoise(0.26, 0.13, 640, 0.045, 0.9, pan, 'lowpass', 0.24);
+  /* 和「打中别人」的 duang 拉开距离，听一耳朵就知道是谁在挨打：
+       duang（打中别人）→ 155→46Hz 冲击 + 420Hz 弹性 + 330Hz 共鸣 + 1.5kHz 高频叮，短、脆、往外走
+       挨打（自己中弹）→ 全部压在 600Hz 以下，没有高频叮，换成长低频震颤 + 舱内回声 + 一声下沉警报
+     差别不是靠音量，是靠**频谱**：一个是"叮—duang"，一个是"闷—嗡—往下沉"。 */
+  // 1) 闷撞：低通从 900Hz 起、一路压到 170Hz，完全不留高频皮
+  aBlast(0.22, 0.70, 900, 170, 3.4, 0, pan, 'lowpass', 0.16);
+  // 2) 车体低频震颤：两层，比 duang 更长更低，没有弹性上扬
+  aTone(88, 0.38, 'sine', 0.60, 38, 0, pan, 0.20, 0.004);
+  aTone(56, 0.32, 'sine', 0.36, 33, 0.012, pan, 0.18, 0.006);
+  // 3) 装甲被压凹的闷响：只留 320Hz 一条，去掉 540Hz 那层（那一点是 duang 的金属亮点）
+  aTone(320, 0.17, 'triangle', 0.20, 200, 0.002, pan, 0.14, 0.003);
+  // 4) 舱内回声：被闷在铁皮里的嗡嗡，最长的一层
+  aNoise(0.46, 0.18, 480, 0.03, 0.8, pan, 'lowpass', 0.30);
+  // 5) 受损提示：一声短促下坠，明确「这一下是我吃了」，和打中别人的脆响方向相反
+  aTone(240, 0.12, 'triangle', 0.18, 142, 0.075, pan, 0.12, 0.006);
+  // 6) 车体呻吟：370→230Hz 的短下滑，压在中低频，只在挨打时出现
+  aTone(370, 0.15, 'sine', 0.15, 230, 0.10, pan, 0.16, 0.008);
 }
 
 /* 打中别人（我开火命中/别人互打）：一声短脆的"叮—啪"，
@@ -2649,8 +2656,8 @@ function sfxHitFoe(pan, att){
   aTone(420*j, 0.26, 'triangle', 0.20*a, 130, 0.004, pan, 0.18, 0.002); /* 2 弹性二谐波 */
   aBlast(0.17, 0.36*a, 2600, 320, 5.5, 0, pan, 'lowpass', 0.18);        /* 3 撞击噪声 */
   aNoise(0.34, 0.21*a, 330, 0.012, 7, pan, 'bandpass', 0.22);           /* 4 共鸣尾 */
-  var b2 = 1500 + Math.random()*380;
-  aTone(b2, 0.10, 'triangle', 0.10*a, b2*0.82, 0, pan, 0.08, 0.002);    /* 5 命中确认叮 */
+  var b2 = 1650 + Math.random()*420;
+  aTone(b2, 0.11, 'triangle', 0.16*a, b2*0.80, 0, pan, 0.09, 0.002);    /* 5 命中确认叮（提亮，和挨打区分） */
   aTone(96*j, 0.20, 'sine', 0.26*a, 62, 0.01, pan, 0.14, 0.004);        /* 6 装甲尾音 */
 }
 
@@ -5739,6 +5746,7 @@ function render(){
   ctx.globalAlpha = 1;
 
   // 坦克
+  SPEC_HUD = specHudOn();          // 阵亡 / 观战 → 血条弹量显示全场（每帧算一次，别在每台车里循环）
   for(var ti=0; ti<G.tanks.length; ti++){
     var t = G.tanks[ti];
     if(!t.alive) continue;
@@ -5858,6 +5866,17 @@ function attOf(t){
   var dx = t.x - me.x, dy = t.y - me.y;
   var d = Math.sqrt(dx*dx + dy*dy);
   return Math.max(0.22, Math.min(1, 1 - d / 16));
+}
+
+/* 观战 / 自己阵亡时，血条和弹量要不要显示全场 */
+var SPEC_HUD = false;
+function specHudOn(){
+  if(typeof SPECT !== 'undefined' && SPECT && SPECT.on) return true;   /* 观战位：本来就没有自己的车 */
+  if(!G || !G.tanks || !G.tanks.length) return false;
+  for(var i=0;i<G.tanks.length;i++){
+    if(G.tanks[i].isLocal && G.tanks[i].alive) return false;           /* 自己还活着 → 只看自己 */
+  }
+  return true;                                                        /* 本地车全死 / 压根没有 → 全场可见 */
 }
 
 function drawTank(t, s){
@@ -5984,8 +6003,10 @@ function drawTank(t, s){
     }
   }
 
-  /* ---------- 头顶血条（只画自己的，敌人不暴露血量） ---------- */
-  if(!t.isLocal) return;
+  /* ---------- 头顶血条 + 脚下弹量 ----------
+     自己活着时只画自己的（不暴露对手信息，这是对战的基本信息不对称）；
+     自己阵亡了、或者在观战位，就切到「全场可见」——不然死了以后完全不知道谁还剩多少血、谁没弹了。 */
+  if(!t.isLocal && !SPEC_HUD) return;
   var hpw = r*1.7, hph = Math.max(2.5, s*0.07);
   var hy = cy - r*1.72;
   var hpf = Math.max(0, t.hp) / P.hp;
@@ -7161,6 +7182,11 @@ window.__tank = {
       running: running, paused: paused, over: G ? G.over : null,
       tanks: G ? G.tanks.map(function(t){ return [t.id, (t.pid||'').slice(-4), t.bot?1:0, t.isLocal?1:0, t.alive?1:0, +t.x.toFixed(1), +t.y.toFixed(1), Math.round(t.shield||0)]; }) : []
     };
+  },
+  huddbg: function(){
+    /* 血条弹量的可见范围：spec=true 表示当前显示全场（自己阵亡 / 观战） */
+    return { spec: SPEC_HUD, spectOn: !!(typeof SPECT !== 'undefined' && SPECT.on),
+      tanks: G ? G.tanks.map(function(t){ return [t.id, t.alive?1:0, t.hp, t.ammo, t.isLocal?1:0]; }) : [] };
   },
   viewdbg: function(){
     /* 房主侧：非本地车"画出来的位置"（即延迟后的位置） */
