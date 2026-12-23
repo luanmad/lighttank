@@ -97,6 +97,12 @@
     border:1px solid rgba(255,255,255,.07);z-index:6;pointer-events:none;
     white-space:nowrap;transition:opacity .5s;}
   #ctlHint.hide{opacity:0;}
+  /* 帧率角标（长按暂停键开关）：只给排查用，平时不显示 */
+  #perfBadge{position:absolute;top:6px;left:50%;transform:translateX(-50%);z-index:9;
+    font:11px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:#9fe8ff;
+    background:rgba(6,12,18,.82);border:1px solid rgba(79,210,255,.35);border-radius:8px;
+    padding:3px 8px;white-space:nowrap;pointer-events:none;}
+  #perfBadge.hide{display:none;}
   @keyframes pop{from{opacity:.9;scale:.4}to{opacity:0;scale:2.1}}
 
   /* ---------- 覆盖层 ---------- */
@@ -362,13 +368,19 @@
   #net .btn.ghost{min-width:150px;padding:9px 14px;font-size:13px;}
   /* 手机竖屏：菜单两栏原本 nowrap 并排（实测 .menuWrap 宽 816px，屏只有 390px），
      右栏「在线房间 / 建房 / 输房间号」整排跑到屏幕外，还滚不到。这里改成上下堆叠。 */
-  /* 窄舞台（手机竖屏旋转出来的横屏 stage 逻辑宽度小，或者小屏）：菜单两栏改上下堆叠，
-     别让右栏「在线房间/建房/输房间号」被挤出可视区。由 applyLayout() 给 body 打 narrowUI。 */
-  body.narrowUI #menu{padding:8px 10px 14px;}
-  body.narrowUI .menuWrap{flex-direction:column;flex-wrap:nowrap;gap:9px;width:100%;max-width:100%;min-width:0;margin:auto;}
-  body.narrowUI .menuLeft,body.narrowUI .menuRight{width:100%;max-width:100%;min-width:0;}
-  body.narrowUI #menu .btn,body.narrowUI #menu .btn.ghost{min-width:min(72vw,300px);}
-  body.narrowUI #menu .tips{width:min(74vw,330px);max-height:150px;}
+  /* 界面层（菜单/大厅/联机房/扫码）在 #stage 外面，按真实屏幕方向排版，
+     所以这里用视口宽度判断窄屏，而不是舞台逻辑宽度。 */
+  #menu{justify-content:flex-start;}                 /* 放不下时从顶部开始，别上下各裁一半 */
+  #lobby,#net,#scan{justify-content:safe center;}    /* 塞得下居中，塞不下退化成顶部对齐 + 可滚 */
+  #lobby,#scan{overflow:auto;}
+  #net{overscroll-behavior:contain;}
+  @media (max-width:780px){
+    #menu{padding:10px 10px 16px;}
+    .menuWrap{flex-direction:column;flex-wrap:nowrap;gap:9px;width:100%;max-width:100%;min-width:0;margin:auto;}
+    .menuLeft,.menuRight{width:100%;max-width:100%;min-width:0;}
+    #menu .btn,#menu .btn.ghost{min-width:min(78vw,300px);}
+    #menu .tips{width:min(88vw,330px);max-height:150px;}
+  }
   @media (max-width:780px){
     #net h1{font-size:19px;}
     #net .sub{max-width:88vw;}
@@ -593,9 +605,45 @@
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
 <div id="statusBar"><span>Agent Board Arena · TANK BATTLE</span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
+<div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
 
 <!-- 开始菜单 -->
+
+<!-- 联机大厅 -->
+
+<!-- 结算 -->
+<div class="overlay hide" id="result">
+  <div class="rcard">
+    <h1 id="resTitle">胜 利</h1>
+    <div class="sub" id="resSub"></div>
+    <div id="resRank"></div>
+    <div class="rauto" id="resAuto"></div>
+    <div class="rbtns">
+      <div class="btn ghost" id="btnBack">回主菜单</div>
+      <div class="btn" id="btnAgain">再来一局</div>
+    </div>
+  </div>
+</div>
+
+<div id="rtip" class="hide"></div>
+
+<!-- 联机：房间内 -->
+
+<!-- 扫码 -->
+
+<!-- 暂停 -->
+<div class="overlay hide" id="paused">
+  <h1>暂 停</h1>
+  <div class="btn" id="btnResume">继续</div>
+  <div class="btn ghost" id="btnQuit">回主菜单</div>
+</div>
+
+</div><!-- /#stage -->
+
+<!-- ===== 界面层：菜单 / 大厅 / 联机房 / 扫码 =====
+     这些不放进 #stage：stage 在手机竖屏时会被整体旋转成横屏，
+     界面跟着转就会「躺倒 + 点不准 + 输入框不弹键盘」。放在外面按真实屏幕方向排。 -->
 <div class="overlay" id="menu">
   <div class="menuWrap">
     <div class="menuLeft">
@@ -671,8 +719,6 @@
     </div>
   </div>
 </div>
-
-<!-- 联机大厅 -->
 <div class="overlay hide" id="lobby">
   <div class="lobwrap">
     <div class="lobcol">
@@ -734,24 +780,6 @@
     </div>
   </div>
 </div>
-
-<!-- 结算 -->
-<div class="overlay hide" id="result">
-  <div class="rcard">
-    <h1 id="resTitle">胜 利</h1>
-    <div class="sub" id="resSub"></div>
-    <div id="resRank"></div>
-    <div class="rauto" id="resAuto"></div>
-    <div class="rbtns">
-      <div class="btn ghost" id="btnBack">回主菜单</div>
-      <div class="btn" id="btnAgain">再来一局</div>
-    </div>
-  </div>
-</div>
-
-<div id="rtip" class="hide"></div>
-
-<!-- 联机：房间内 -->
 <div class="overlay hide" id="net">
   <div class="netCol" id="netLeft">
     <h1 id="netTitle">房 间</h1>
@@ -790,8 +818,6 @@
     <div class="btn ghost" id="btnNetBack">返回大厅</div>
   </div>
 </div>
-
-<!-- 扫码 -->
 <div class="overlay hide" id="scan">
   <h1>扫 码</h1>
   <div class="sub">把对方的二维码放进画面里</div>
@@ -799,14 +825,6 @@
   <div class="btn ghost" id="btnScanCancel">取消</div>
 </div>
 
-<!-- 暂停 -->
-<div class="overlay hide" id="paused">
-  <h1>暂 停</h1>
-  <div class="btn" id="btnResume">继续</div>
-  <div class="btn ghost" id="btnQuit">回主菜单</div>
-</div>
-
-</div><!-- /#stage -->
 
 <div id="physHint">⟲ 把手机横过来拿<br><span style="font-size:12px;opacity:.7">画面已经横好了，转一下手机就能看正</span></div>
 
@@ -1757,8 +1775,15 @@ function onKillEvent(fromId, victimId){
 }
 var boardOn = false, boardTimer = 0;
 /* 战绩榜：显示"全场累计"（击杀/死亡），一局打完不清零，只有开新一轮才归零 */
+/* 全场统计里的身份键：联机真人用 pid；单机 / 机器人没有 pid，用 id+名字兜底。
+   以前局末提示只查 t.pid，单机（本地车没有 pid）时永远显示「你累计击倒 0 个」。 */
+function tankStatKey(t){
+  if(!t) return '';
+  return t.pid || ('b' + t.id + '|' + t.name);
+}
+
 function boardRowOf(t){
-  var key = t.pid || ('b' + t.id + '|' + t.name);
+  var key = tankStatKey(t);
   var base = SESSION.stat[key] || { kills:0, deaths:0 };
   var add = G.statDone ? 0 : 1;      // 本局已经并入累计了就别再算一遍
   return {
@@ -1952,7 +1977,7 @@ function roundTipText(){
     s += t ? (t.isLocal ? '你赢了' : (t.name + ' 获胜')) : '同归于尽';
     var me = null;
     for(mi=0; mi<G.tanks.length; mi++) if(G.tanks[mi].isLocal) me = G.tanks[mi];
-    if(me) s += ' · 已打 ' + n + ' 局 · 胜局 ' + SESSION.wins[0] + ' : ' + SESSION.wins[1] + ' · 你累计击倒 ' + ((SESSION.stat[me.pid] || {}).kills || 0) + ' 个';
+    if(me) s += ' · 已打 ' + n + ' 局 · 胜局 ' + SESSION.wins[0] + ' : ' + SESSION.wins[1] + ' · 你累计击倒 ' + ((SESSION.stat[tankStatKey(me)] || {}).kills || 0) + ' 个';
   }
   return s;
 }
@@ -2039,7 +2064,7 @@ function sessionAddRound(){
   SESSION.rounds++;
   for(var i=0;i<G.tanks.length;i++){
     var t = G.tanks[i];
-    var key = t.pid || ('b' + t.id + '|' + t.name);
+    var key = tankStatKey(t);
     var e = SESSION.stat[key];
     if(!e){ e = SESSION.stat[key] = { name:t.name, local:false, team:0, kills:0, deaths:0 }; }
     e.name = t.name; e.local = !!t.isLocal; e.team = (t.team|0);
@@ -2081,7 +2106,7 @@ function timeUp(){
       for(i=0;i<G.tanks.length;i++){
         t = G.tanks[i];
         if(t.team !== wt) continue;
-        var ek = (SESSION.stat[t.pid || ('b' + t.id + '|' + t.name)] || {}).kills || 0;
+        var ek = (SESSION.stat[tankStatKey(t)] || {}).kills || 0;
         if(!best || ek > best._k){ best = t; best._k = ek; }
       }
       G.winner = best;
@@ -2095,7 +2120,7 @@ function timeUp(){
     }
     for(i=0;i<G.tanks.length;i++){
       t = G.tanks[i];
-      var k2 = t.pid || ('b' + t.id + '|' + t.name);
+      var k2 = tankStatKey(t);
       if((SESSION.stat[k2] || {}).kills === top){ if(!best) best = t; }
     }
     G.winner = tie ? null : best;
@@ -2285,6 +2310,65 @@ function botInput(t, dt){
 
   return {x:want.x, y:want.y, fire:fire};
 }
+
+/* =========================================================
+   6.9 性能观测：手机上「移动有时候卡」到底是掉帧、还是物理慢、还是绘制慢
+   —— 长按右上角暂停键 0.8 秒开关帧率角标；也随时可以 __tank.perf() 取数据。
+   ========================================================= */
+var PERF = {
+  on:false, suppress:false, hist:[], phys:0, draw:0, _t:0,
+  push:function(ft){
+    if(!(ft >= 0)) return;
+    this.hist.push(ft);
+    if(this.hist.length > 240) this.hist.shift();
+    var now = (typeof performance !== 'undefined' ? performance.now() : 0);
+    if(!this.on || now - this._t < 250) return;
+    this._t = now;
+    var el = document.getElementById('perfBadge');
+    if(!el) return;
+    var d = this.stats();
+    el.textContent = 'fps ' + d.fps + ' · 帧时p95 ' + d.p95 + 'ms · 最长 ' + d.max + 'ms · 物理 '
+      + d.phys + 'ms · 绘制 ' + d.draw + 'ms · 画质 ' + QUAL.toFixed(2) + ' · 车 ' + d.tanks;
+  },
+  stats:function(){
+    var a = this.hist.slice(-180);
+    if(!a.length) return {fps:0,p50:0,p95:0,max:0,phys:0,draw:0,tanks:0};
+    var b = a.slice().sort(function(x,y){ return x-y; });
+    var sum = 0; for(var i=0;i<a.length;i++) sum += a[i];
+    return {
+      fps: Math.round(1000 / Math.max(1, sum / a.length)),
+      p50: Math.round(b[Math.floor(b.length*0.5)]),
+      p95: Math.round(b[Math.floor(b.length*0.95)]),
+      max: Math.round(b[b.length-1]),
+      phys: +this.phys.toFixed(2),
+      draw: +this.draw.toFixed(2),
+      qual: +QUAL.toFixed(2),
+      dpr: DPR,
+      tanks: (G && G.tanks) ? G.tanks.length : 0,
+      parts: (G && G.parts) ? G.parts.length : 0
+    };
+  }
+};
+
+/* 长按暂停键 0.8 秒：开关帧率角标（顺手吃掉这一次的 click，避免顺带把游戏暂停了） */
+(function(){
+  var el = document.getElementById('btnPause');
+  if(!el) return;
+  var tid = 0;
+  el.addEventListener('pointerdown', function(){
+    clearTimeout(tid);
+    tid = setTimeout(function(){
+      PERF.on = !PERF.on;
+      PERF.suppress = true;
+      var b = document.getElementById('perfBadge');
+      if(b) b.classList.toggle('hide', !PERF.on);
+      if(!PERF.on) PERF.suppress = false;
+    }, 800);
+  });
+  ['pointerup','pointercancel','pointerleave'].forEach(function(ev){
+    el.addEventListener(ev, function(){ clearTimeout(tid); });
+  });
+})();
 
 /* =========================================================
    7. 粒子
@@ -5452,8 +5536,13 @@ function step(dt){
 
 function loop(ts){
   if(!lastTS) lastTS = ts;
-  var dt = Math.min(0.05, (ts - lastTS)/1000);
+  /* dt 上限原来卡 0.05：手机掉到 20fps 以下时，多出来的真实时间被扔掉（物理 acc 也补不回来），
+     表现就是「推着走却慢半拍、一会儿又猛冲一下」。放宽到 0.12，配下面 guard<28（28×8.3ms≈233ms）
+     足够把掉帧那段时间追回来。 */
+  var _ft = (ts - lastTS);
+  var dt = Math.min(0.12, _ft/1000);
   lastTS = ts;
+  PERF.push(_ft);
   if(running && !paused){
     if(mode === 'net' && NET.role === 'guest'){
       if(netShadowGate()){
@@ -5471,7 +5560,9 @@ function loop(ts){
       var fx = (G && G.tanks.length > 6) ? (1/80) : FIXED;
       // guard 从 8 放宽到 28：低帧率（手机掉到 20fps 以下）时 8 步只够推进 66ms，
       // 多出来的时间被直接扔掉，整个战场就变慢，手感上就是"推了没反应、一会儿又猛一下"。
+      var _t0 = performance.now();
       while(acc >= fx && guard < 28){ step(fx); acc -= fx; guard++; }
+      PERF.phys = performance.now() - _t0;
       if(acc > fx * 2) acc = 0;
       if(mode === 'net' && NET.role === 'host') netHostTick(dt);
     }
@@ -5496,7 +5587,7 @@ function loop(ts){
   /* 菜单/房间/大厅时战场被盖住了，没必要每帧重画整个战场（手机发热、掉帧的主因之一） */
   var needDraw = !!(G && (mode === 'bot' || mode === 'duo' || mode === 'net'));
   var roomCovered = (mode === 'menu') || (!SPECT.on && !$('net').classList.contains('hide'));
-  if(needDraw && (running || G.over)) render();
+  if(needDraw && (running || G.over)){ var _t1 = performance.now(); render(); PERF.draw = performance.now() - _t1; }
   updateReloadBtn();
   qualityTick(dt);
   updateEngine(dt);
@@ -6587,7 +6678,10 @@ if($('btnResumeRoom')) $('btnResumeRoom').addEventListener('click', function(){
   if(!lobbyRejoin()){ forgetRoom(); toast('房间已经过期，请重新输房号'); }
 });
 
-$('btnPause').addEventListener('click', function(){ togglePause(); });
+$('btnPause').addEventListener('click', function(){
+  if(PERF.suppress){ PERF.suppress = false; return; }   // 刚才是长按开角标，不要顺手暂停
+  togglePause();
+});
 $('btnBoard').addEventListener('click', function(){ sfxTap(); toggleBoard(); });
 if($('board')) $('board').addEventListener('click', function(e){ if(e.target === this){ toggleBoard(false); } });
 if($('boardTabs')) $('boardTabs').addEventListener('click', function(e){
@@ -7265,6 +7359,10 @@ window.__tank = {
     t.alive = false; t.hp = 0;
     checkOver();
     return 'ok';
+  },
+  perf: function(on){
+    if(on !== undefined){ PERF.on = !!on; var b = document.getElementById('perfBadge'); if(b) b.classList.toggle('hide', !PERF.on); }
+    return PERF.stats();
   },
   diag: function(){
     return {
