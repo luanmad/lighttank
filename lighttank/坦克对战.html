@@ -2135,6 +2135,7 @@ function sessionTotal(){ var t = (P.time | 0); return t > 0 ? t : 300; }
 function sessionReset(){
   SESSION.total = sessionTotal(); SESSION.left = SESSION.total; SESSION.active = true;
   SESSION.rounds = 0; SESSION.stat = {}; SESSION.teamKills = [0,0]; SESSION.wins = [0,0];   // 全场累计从零开始
+  SESSION.fromHost = false;              // 统计归零后重新等房主那份（客端）
 }
 /* 一局打完就把这局的击倒累加进全场统计（每局只加一次） */
 function sessionAddRound(){
@@ -2145,9 +2146,9 @@ function sessionAddRound(){
     var t = G.tanks[i];
     var key = tankStatKey(t);
     var e = SESSION.stat[key];
-    if(!e){ e = SESSION.stat[key] = { name:'', local:false, team:0, kills:0, deaths:0 }; }
+    if(!e){ e = SESSION.stat[key] = { key:key, name:'', local:false, team:0, kills:0, deaths:0 }; }
     /* 存 tName()：机器人内部代号是「敌3」「友1」，榜上得显示它真正的名字（玄武/鲲鹏…） */
-    e.name = tName(t); e.local = !!t.isLocal; e.team = (t.team|0);
+    e.key = key; e.name = tName(t); e.local = !!t.isLocal; e.team = (t.team|0);
     e.kills += (t.kills||0); e.deaths += (t.deaths||0);
     SESSION.teamKills[(t.team === 1) ? 1 : 0] += (t.kills||0);
   }
@@ -2155,7 +2156,14 @@ function sessionAddRound(){
 function sessionRankList(){
   var out = [], k;
   for(k in SESSION.stat) if(SESSION.stat.hasOwnProperty(k)) out.push(SESSION.stat[k]);
-  out.sort(function(a,b){ return (b.kills - a.kills) || (a.deaths - b.deaths); });
+  /* 三级比较：击杀相同时再比死亡，仍相同时按统计 key 的字典序 —— 这样同一个房间里
+     所有人算出来的名次顺序完全一致，不会因为各自插入顺序不同而前后错位 */
+  out.sort(function(a,b){
+    var d = (b.kills - a.kills) || (a.deaths - b.deaths);
+    if(d) return d;
+    var ka = a.key || '', kb = b.key || '';
+    return ka < kb ? -1 : (ka > kb ? 1 : 0);
+  });
   return out;
 }
 
@@ -5008,10 +5016,20 @@ function buildSnap(includeBullets){
   if(G.over){
     o.nm = [];
     for(var q2=0;q2<G.tanks.length;q2++) o.nm.push(G.tanks[q2].name);
-    // 全场累计（房主算好发给房客，避免两边各算一套对不上）
-    var rl = sessionRankList();
+  }
+  /* 全场累计（房主算好发给房客，避免两边各算一套对不上）。
+     以前只在局末发 —— 局中打开排行榜时客端用的是自己那份本地累计，
+     刚进房的人没有前面的历史，于是同一个房间里两个人看到的排名不一样。
+     现在局中每 9 帧（约 5Hz）也推一次，加上 s 字段，客端直接覆盖本地统计。 */
+  if(G.over || (NET.snapSeq % 9 === 0)){
+    var rl = sessionRankList(), kk2;
     o.sr = SESSION.rounds; o.stk = SESSION.teamKills.slice(); o.sw = SESSION.wins.slice(); o.sk = [];
     for(var q3=0;q3<rl.length;q3++) o.sk.push([rl[q3].name, rl[q3].kills, rl[q3].local?1:0, rl[q3].team|0]);
+    o.ss = []; o.sd = G.statDone ? 1 : 0;
+    for(kk2 in SESSION.stat) if(SESSION.stat.hasOwnProperty(kk2)){
+      var se = SESSION.stat[kk2];
+      o.ss.push([se.key || kk2, se.name, se.kills|0, se.deaths|0, se.team|0]);
+    }
   }
   if(includeBullets !== false){
     for(var b=0;b<G.bullets.length;b++){
@@ -5153,11 +5171,35 @@ function applySnapshot(o){
   }
   G.snapAt = performance.now();
   if(o.sr != null){ SESSION.rankRemote = o.sk || []; SESSION.roundsRemote = o.sr; SESSION.teamKillsRemote = o.stk || [0,0]; }
+  if(o.ss){
+    /* 排行榜数据一律以房主为准：新人一进来就能看到和房里所有人一样的数字 */
+    var stNew = {}, si;
+    for(si=0; si<o.ss.length; si++){
+      var sr2 = o.ss[si];
+      stNew[sr2[0]] = { key:sr2[0], name:sr2[1], kills:sr2[2]|0, deaths:sr2[3]|0, team:sr2[4]|0, local:false };
+    }
+    SESSION.stat = stNew; SESSION.fromHost = true;
+    if(o.sd != null) G.statDone = !!o.sd;
+    /* 局数/胜局/双方击倒也一起对齐 —— 否则同一个房间里两个人标题上看到的"第 N 局"都不一样 */
+    if(o.sr != null){
+      SESSION.rounds = o.sr;
+      SESSION.teamKills = (o.stk || [0,0]).slice();
+      SESSION.wins = (o.sw || [0,0]).slice();
+    }
+    for(si=0; si<G.tanks.length; si++) if(G.tanks[si].isLocal){
+      var mk2 = tankStatKey(G.tanks[si]);
+      if(stNew[mk2]) stNew[mk2].local = true;
+    }
+  }
   if(o.sw) SESSION.wins = o.sw.slice();
   if(o.ov && !G.over){
     G.over = true;
     if(o.tu){ G.timeUp = true; G.sessionUp = true; cancelAutoNext(); }
-    if(o.tu && !G.statDone){ roundTipNo = SESSION.rounds + 1; sessionAddRound(); }
+    if(o.tu && !G.statDone){
+      roundTipNo = SESSION.rounds + 1;
+      if(SESSION.fromHost) G.statDone = 1;      // 统计以房主为准，不本地再加一遍
+      else sessionAddRound();                   // 没收到房主统计（老版本/丢包）才本地兜底
+    }
     G.winner = null;
     if(o.tw !== undefined) G.teamWin = o.tw;
     for(var w=0;w<G.tanks.length;w++) if(G.tanks[w].id === o.wn) G.winner = G.tanks[w];
@@ -6393,7 +6435,9 @@ function showResult(){
   $('resRank').innerHTML = '';
   if(G.timeUp){
     sessionAddRound();
-    var remote = (mode === 'net' && NET.role === 'guest' && SESSION.rankRemote) ? true : false;
+    var remote = (mode === 'net' && NET.role === 'guest' && !SESSION.fromHost && SESSION.rankRemote) ? true : false;
+    var myKey = null;
+    if(G) for(var mi=0; mi<G.tanks.length; mi++) if(G.tanks[mi].isLocal) myKey = tankStatKey(G.tanks[mi]);
     $('btnAgain').textContent = '再来一局';
     $('resAuto').textContent = (mode === 'net' && NET.role === 'guest')
       ? '本场打完 · 等房主开新的一场'
@@ -6412,6 +6456,8 @@ function showResult(){
     }
     for(var ri=0; ri<list.length && shown<5; ri++){
       var e2 = list[ri];
+      /* 谁是"我"：统计是房主同步来的，里面带 key，用自己的 key 认，别把房主当成自己 */
+      if(e2.key && myKey) e2.local = (e2.key === myKey);
       if(!e2.kills && !e2.local) continue;
       shown++;
       var tmTag2 = (gameMode === 'team' && (e2.team === 0 || e2.team === 1))
