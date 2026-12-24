@@ -237,11 +237,12 @@
   .kf b{font-weight:600;max-width:54px;overflow:hidden;text-overflow:ellipsis;}
   .kf .vic{max-width:54px;overflow:hidden;text-overflow:ellipsis;}
   .kf svg{flex:0 0 auto;opacity:.92;}
-  /* 两队对战时，击杀播报里带上"蓝/红"队标：否则一堆神兽名字看谁打谁全靠猜 */
-  .kf .tf{flex:0 0 auto;font-style:normal;font-size:8.5px;line-height:1;padding:2px 3px;border-radius:3px;
-    letter-spacing:0;}
-  .kf .tf.ca{color:#9fe4ff;background:rgba(79,210,255,.18);border:1px solid rgba(79,210,255,.45);}
-  .kf .tf.cb{color:#ffbfa4;background:rgba(255,122,61,.18);border:1px solid rgba(255,122,61,.45);}
+  /* 统一"蓝/红"队标（击杀播报 / 战绩榜 / 结算榜共用一套样式） */
+  .tg{display:inline-block;flex:0 0 auto;font-style:normal;font-weight:600;font-size:9px;line-height:1;
+    padding:2px 5px;border-radius:5px;letter-spacing:0;vertical-align:1px;}
+  .tg.ca{color:#8fe4ff;background:rgba(79,210,255,.16);border:1px solid rgba(79,210,255,.52);}
+  .tg.cb{color:#ffab8c;background:rgba(255,122,61,.16);border:1px solid rgba(255,122,61,.52);}
+  .kf .tg{font-size:8.5px;padding:2px 3.5px;border-radius:4px;}
   /* 战绩榜 */
   #board .bdwrap{width:min(560px,92vw);max-height:78%;overflow:auto;border-radius:14px;
     background:rgba(9,16,24,.95);border:1px solid rgba(255,255,255,.1);padding:14px 16px;}
@@ -262,9 +263,7 @@
   .bdt.on{color:#0a1219;background:#5fc0f0;border-color:#5fc0f0;font-weight:700;}
   .bdt.tm.on{background:#4fd2ff;border-color:#4fd2ff;}
   .bdt.tb.on{background:#ff7a3d;border-color:#ff7a3d;color:#1a0c05;}
-  .bdrow .bt{margin-left:4px;font-size:10px;padding:1px 5px;border-radius:6px;}
-  .bdrow .bt.ca{color:#8fe6ff;background:rgba(79,210,255,.13);}
-  .bdrow .bt.cb{color:#ffb59a;background:rgba(255,122,61,.13);}
+  .bdrow .tg{margin-left:4px;font-size:10px;padding:1px 5px;}
   .bdhd{display:flex;gap:9px;font-size:10.5px;color:#7f95a9;letter-spacing:1px;padding:0 8px 4px;}
   .bdhd .bn{flex:1;}
   .bdhd .bs{width:52px;text-align:right;}
@@ -367,10 +366,7 @@
   #resRank .r .k{color:#ffd479;font-variant-numeric:tabular-nums;}
   #resRank .r.me{color:#bfe9ff;}
   #resRank .r.me .n{color:#7fe4ff;}
-  #resRank .rt{display:inline-block;margin-left:5px;font-style:normal;font-size:9px;line-height:1;
-    padding:2px 4px;border-radius:3px;vertical-align:1px;}
-  #resRank .rt.ca{color:#9fe4ff;background:rgba(79,210,255,.17);border:1px solid rgba(79,210,255,.42);}
-  #resRank .rt.cb{color:#ffbfa4;background:rgba(255,122,61,.17);border:1px solid rgba(255,122,61,.42);}
+  #resRank .tg{margin-left:5px;font-size:9px;padding:2px 4.5px;}
   #qrWrap{background:#fff;padding:8px;border-radius:14px;margin:10px 0 6px;line-height:0;}
   #qrCanvas{width:min(70vw,300px);height:min(70vw,300px);}
   .codelabel{font-size:11px;color:#7d97ad;margin-top:6px;}
@@ -1797,6 +1793,8 @@ function findTank(id){
   for(var i=0;i<G.tanks.length;i++) if(G.tanks[i].id === id) return G.tanks[i];
   return null;
 }
+var KF_LIFE_MS = 20000;   /* 击杀播报在屏幕上保留 20 秒（此前 4.2 秒，用户嫌太快） */
+var KF_MAX = 8;           /* 上限 8 条，避免长局堆积糊满右侧画面 */
 function killFeedAdd(kT, vT){
   var box = document.getElementById('killfeed');
   if(!box) return;
@@ -1817,7 +1815,7 @@ function killFeedAdd(kT, vT){
   /* 两队对战时，名字前面挂一个"蓝/红"队标；混战没有队伍，一律不挂 */
   var teamTag = function(t){
     if(gameMode !== 'team' || !t || (t.team !== 0 && t.team !== 1)) return '';
-    return '<i class="tf ' + (t.team === 1 ? 'cb' : 'ca') + '">' + (t.team === 1 ? '红' : '蓝') + '</i>';
+    return '<i class="tg ' + (t.team === 1 ? 'cb' : 'ca') + '">' + (t.team === 1 ? '红' : '蓝') + '</i>';
   };
   d.innerHTML = '<span class="kbar" style="background:' + kc + '"></span>' + teamTag(kT) +
                 '<b style="color:' + kcol + '">' + esc(kn) + '</b>' + icon + teamTag(vT) +
@@ -1827,8 +1825,8 @@ function killFeedAdd(kT, vT){
   setTimeout(function(){
     d.classList.remove('show');
     setTimeout(function(){ if(d.parentNode) d.parentNode.removeChild(d); }, 260);
-  }, 4200);
-  while(box.children.length > 4) box.removeChild(box.lastChild);
+  }, KF_LIFE_MS);
+  while(box.children.length > KF_MAX) box.removeChild(box.lastChild);
 }
 function onKillEvent(fromId, victimId){
   var k = fromId ? findTank(fromId) : null;
@@ -1887,7 +1885,7 @@ function renderBoard(){
     var r = arr[i], t = r.t;
     var tmTag = '';
     if(BOARD_TAB === 'all' && gameMode === 'team'){
-      tmTag = '<span class="bt ' + (t.team === 1 ? 'cb' : 'ca') + '">' + (t.team === 1 ? '红' : '蓝') + '</span>';
+      tmTag = '<span class="tg ' + (t.team === 1 ? 'cb' : 'ca') + '">' + (t.team === 1 ? '红' : '蓝') + '</span>';
     }
     html += '<div class="bdrow' + (t.isLocal ? ' me' : '') + (t.alive ? '' : ' dead') + '">' +
       '<span class="brk">' + (i + 1) + '</span>' +
@@ -6389,7 +6387,7 @@ function showResult(){
       if(!e2.kills && !e2.local) continue;
       shown++;
       var tmTag2 = (gameMode === 'team' && (e2.team === 0 || e2.team === 1))
-        ? '<i class="rt ' + (e2.team === 1 ? 'cb' : 'ca') + '">' + (e2.team === 1 ? '红' : '蓝') + '</i>' : '';
+        ? '<i class="tg ' + (e2.team === 1 ? 'cb' : 'ca') + '">' + (e2.team === 1 ? '红' : '蓝') + '</i>' : '';
       html += '<div class="r' + (e2.local ? ' me' : '') + '"><span class="n">' + (shown) + '. ' + esc(e2.name) + tmTag2 + '</span>'
             + '<span class="k">' + e2.kills + '</span></div>';
     }
