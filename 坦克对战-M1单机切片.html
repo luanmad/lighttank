@@ -705,7 +705,7 @@
         <div class="numctl" id="nickSave">存</div></div>
       <div class="cnthd">模式</div>
       <div class="cntrow" id="modeRow">
-        <div class="modeb on" data-m="ffa">人机对战</div>
+        <div class="modeb on" data-m="ffa">自由混战</div>
         <div class="modeb" data-m="team">两队对战</div>
       </div>
       <div id="ffaBox">
@@ -981,19 +981,26 @@ function zoneCells(x0, x1){
 }
 /* 在自己阵营的空地里随机挑 n 个点，尽量互相拉开，避免背靠背出生 */
 function pickSpawns(n, x0, x1, rnd, gap){
-  var cells = zoneCells(x0,x1), picked = [], i, k, c, ok;
+  var cells = zoneCells(x0,x1), picked = [], i, k, c;
   if(!cells.length) return [[Math.round((x0+x1)/2), Math.round(N/2)]];
-  for(i=cells.length-1;i>0;i--){ var j=Math.floor(rnd()*(i+1)); c=cells[i]; cells[i]=cells[j]; cells[j]=c; }
-  var base = gap || 3.4;
-  for(var pass=0; pass<3 && picked.length<n; pass++){
-    var gg = base / (1 + pass*0.6);
-    for(i=0;i<cells.length && picked.length<n;i++){
-      c = cells[i]; ok = true;
+  /* 最远点采样：第一辆随机，之后每一辆都挑"离所有已选点最远"的空地。
+     以前是「洗牌后按顺序取 + 间距过滤」—— 人数多时（自由混战 10 辆）洗牌用的
+     伪随机数列前段相关性太重，取出来的点挤在同一侧，右边半场空着。
+     最远点采样不依赖随机数质量，天然把所有车摊满整张图。 */
+  picked.push(cells[Math.floor(rnd() * cells.length)]);
+  while(picked.length < n && picked.length < cells.length){
+    var best = null, bestD = -1;
+    for(i=0;i<cells.length;i++){
+      c = cells[i];
+      var md = 1e18;
       for(k=0;k<picked.length;k++){
-        if(len(c[0]-picked[k][0], c[1]-picked[k][1]) < gg){ ok = false; break; }
+        var dx = c[0] - picked[k][0], dy = c[1] - picked[k][1], d2 = dx*dx + dy*dy;
+        if(d2 < md) md = d2;
       }
-      if(ok) picked.push(c);
+      if(md > bestD){ bestD = md; best = c; }
     }
+    if(!best) break;
+    picked.push(best);
   }
   while(picked.length < n) picked.push(cells[Math.floor(rnd()*cells.length)]);
   // 关键：格子坐标 → 格子中心。落在格子角上时半径会压进相邻墙里，坦克会一步都走不动
@@ -1230,8 +1237,11 @@ function newRound(){
   }
   /* 出生点兜底校验：红队就该在右侧、蓝队就该在左侧。
      万一某条路径（中途加入 / 换队 / 名单错位）把队伍和出生区域搞反了，
-     这里当场把他挪回自己半边的第一个空位，绝不会"红队站在蓝队出生点"。 */
-  if(true){
+     这里当场把他挪回自己半边的第一个空位，绝不会"红队站在蓝队出生点"。
+     ⚠ 这条只管两队制的 0/1 两队。自由混战里每辆车拿 team=自己的编号（0/1/2/3…），
+     以前这里不分模式一律执行，凡 team≠1 的车都被当成"蓝队"强行拉回左侧半场 ——
+     表现就是混战时所有车挤在左半边、右半边空着。 */
+  if(gameMode === 'team'){
     for(var _zi=0; _zi<G.tanks.length; _zi++){
       var _zt = G.tanks[_zi];
       if(_zt.team === 1){
