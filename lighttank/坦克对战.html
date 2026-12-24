@@ -1095,6 +1095,11 @@ function makeTank(id,x,y,color,bot,name,local,team){
 
 function newRound(){
   if(typeof audioHintCheck === 'function') audioHintCheck();
+  /* 上一局的击杀播报不该带进新一局 */
+  var _kfb = document.getElementById('killfeed');
+  if(_kfb) _kfb.innerHTML = '';
+  /* 开局按当前视口重排一次：先开局后转横屏时，"对局中不重排"的守卫会把布局冻在开局尺寸上 */
+  if(typeof applyLayout === 'function'){ try{ applyLayout(true); }catch(e){} }
   NET.shadow = false; NET.shadowAt = 0;       // 新一局重新等房主的数据
   // 每局按规则里的地图重新铺一次（联机双方用同一份规则 → 同一张图）
   MAP = buildMap(P.map);
@@ -1793,8 +1798,8 @@ function findTank(id){
   for(var i=0;i<G.tanks.length;i++) if(G.tanks[i].id === id) return G.tanks[i];
   return null;
 }
-var KF_LIFE_MS = 20000;   /* 击杀播报在屏幕上保留 20 秒（此前 4.2 秒，用户嫌太快） */
-var KF_MAX = 8;           /* 上限 8 条，避免长局堆积糊满右侧画面 */
+/* 击杀播报：本局之内一直留着，不按时间消失；只有下一局开始才清空 */
+var KF_MAX = 10;          /* 一条不删会堆满右侧画面，超出的从最旧一条开始挤掉 */
 function killFeedAdd(kT, vT){
   var box = document.getElementById('killfeed');
   if(!box) return;
@@ -1822,10 +1827,7 @@ function killFeedAdd(kT, vT){
                 '<span class="vic" style="color:' + vcol + '">' + esc(vtxt) + '</span>';
   box.insertBefore(d, box.firstChild);
   requestAnimationFrame(function(){ d.classList.add('show'); });
-  setTimeout(function(){
-    d.classList.remove('show');
-    setTimeout(function(){ if(d.parentNode) d.parentNode.removeChild(d); }, 260);
-  }, KF_LIFE_MS);
+  /* 不设定时消失：本局一直显示，下一局开始时由 newRound() 清空 */
   while(box.children.length > KF_MAX) box.removeChild(box.lastChild);
 }
 function onKillEvent(fromId, victimId){
@@ -5741,22 +5743,31 @@ function setFlat(v){
 }
 
 var _pendLayout = false;
+var _lastOrient = '';       // 'p' 竖 / 'l' 横：上一次真正应用的屏幕朝向
+function orientTag(){ var w = window.innerWidth, h = window.innerHeight; return (h > w * 1.02) ? 'p' : 'l'; }
 function applyLayout(force){
   // 正在输入（昵称 / 自定义时长）：这时候重排舞台会把软键盘顶掉，直接跳过
   var AE = document.activeElement;
   if(!force && AE && (AE.tagName === 'INPUT' || AE.tagName === 'TEXTAREA')) return;
-  /* 对局打起来以后绝对不重建画布：iOS 地址栏一伸缩 innerHeight 就跳，重建一次整幅画面就闪一下，
-     连着重建成"抖得没法玩"。要改布局等这一局结束。 */
-  if(!force && running && G && !G.over && (mode === 'net' || mode === 'bot' || mode === 'duo')){
-    _pendLayout = true; return;
-  }
-  _pendLayout = false;
   var w = window.innerWidth, h = window.innerHeight;
-  _lastWH = { w: w, h: h };
+  var ot = (h > w * 1.02) ? 'p' : 'l';
+  var flipped = (_lastOrient !== '' && ot !== _lastOrient);
   // 手机竖屏（窄 + 高）→ 用内置旋转造出横屏；桌面/已横屏则正常
   var wantRot = !flatUI && (h > w * 1.02) && (w < 560);
   var W = wantRot ? h : w;
   var H = wantRot ? w : h;
+  /* 尺寸变化够大也算"换了个屏幕"：桌面把窗口拉大 / 分屏 / 折叠屏展开。
+     阈值定得比 iOS 地址栏（约 70px 高）大，避免地址栏伸缩被当成换屏反复重建画布。 */
+  var bigResize = (LW > 0) && (Math.abs(W - LW) > Math.max(40, LW * 0.12) || Math.abs(H - LH) > Math.max(90, LH * 0.22));
+  /* 对局打起来以后不重建画布：iOS 地址栏一伸缩 innerHeight 就跳，重建一次整幅画面就闪一下，
+     连着重建成"抖得没法玩"。但**转屏 / 换屏必须立刻跟**，否则先开局后横过来，
+     第一局会一直卡在开局那点尺寸上（第二局重开才恢复）。 */
+  if(!force && !flipped && !bigResize && running && G && !G.over && (mode === 'net' || mode === 'bot' || mode === 'duo')){
+    _pendLayout = true; return;
+  }
+  _lastOrient = ot;
+  _pendLayout = false;
+  _lastWH = { w: w, h: h };
 
   var changed = (Math.abs(W - LW) > 2 || Math.abs(H - LH) > 2 || wantRot !== rot || !cv.width);
   var wasRot = rot;
@@ -5792,7 +5803,16 @@ function applyLayoutSmart(){
   var w = window.innerWidth, h = window.innerHeight;
   clearTimeout(_rszTimer);
   _rszTimer = setTimeout(function(){
-    if(running && G && !G.over){ _pendLayout = true; return; }   // 打的时候不理这些事件
+    if(running && G && !G.over){
+      /* 打的时候不理这些小事件（地址栏伸缩），只有转屏 / 尺寸大变（拉窗口、分屏、折叠屏）
+         才马上重排，否则第一局会一直卡在开局那点尺寸上 */
+      var pw = _lastWH ? _lastWH.w : 0, ph = _lastWH ? _lastWH.h : 0;
+      var big = (orientTag() !== _lastOrient) ||
+                Math.abs(w - pw) > Math.max(40, pw * 0.12) ||
+                Math.abs(h - ph) > Math.max(90, ph * 0.22);
+      if(big) applyLayout(); else _pendLayout = true;
+      return;
+    }
     if(_lastWH && Math.abs(w - _lastWH.w) < 2 && Math.abs(h - _lastWH.h) <= 130 && cv.width){
       _lastWH.h = h;                 // 记住新高度，但不重建画布
       return;
