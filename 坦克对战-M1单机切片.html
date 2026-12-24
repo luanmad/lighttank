@@ -365,6 +365,8 @@
   #rtip.lose{color:#ffb0a4;border-color:rgba(255,110,90,.5);box-shadow:0 6px 18px rgba(0,0,0,.4),0 0 14px rgba(255,90,70,.16);}
   #rtip.win span,#rtip.lose span{color:inherit;}
   .winNum{color:#5ef2a0;font-weight:800;font-style:normal;}
+  .kA{color:#8fe4ff;font-weight:800;font-style:normal;}
+  .kB{color:#ffab8c;font-weight:800;font-style:normal;}
   .loseNum{color:#ff6b5e;font-weight:800;font-style:normal;}
   /* 全场累计排名 */
   #resRank{display:flex;flex-direction:column;gap:3px;margin-top:2px;width:100%;}
@@ -2085,22 +2087,21 @@ function myTeamIdx(){
   for(var i=0;i<G.tanks.length;i++) if(G.tanks[i].isLocal) return (G.tanks[i].team === 1) ? 1 : 0;
   return 0;
 }
-/* 累计击倒统一成「我方 : 对方」，两边带蓝红队标。
-   以前这里固定是「蓝 : 红」，而旁边的胜局比分是「我方 : 对方」——
-   两块数字左右含义相反，站在红队的人一眼看不出哪个是自己。 */
+/* 累计击倒：固定「蓝 : 红」两个数字前都带队标。
+   顺序固定、跟自己在哪队无关 —— 这样同一间房里每个人看到的这一行完全一样，
+   抢着报数时不会有人说"我是 9 还是 12"；队标保证左右不会被看反。 */
 function teamKillsHtml(k){
   k = k || SESSION.teamKills || [0,0];
-  var m = myTeamIdx();
-  var tagA = (m === 1) ? '<i class="tg cb">红</i>' : '<i class="tg ca">蓝</i>';
-  var tagB = (m === 1) ? '<i class="tg ca">蓝</i>' : '<i class="tg cb">红</i>';
-  return tagA + (k[m] | 0) + ' : ' + tagB + (k[1-m] | 0);
+  return '<i class="tg ca">蓝</i><em class="kA">' + (k[0] | 0) + '</em> : <i class="tg cb">红</i><em class="kB">' + (k[1] | 0) + '</em>';
 }
-/* 胜局比分（我方在前）：返回带颜色的 HTML */
+/* 胜局比分：两队模式固定「蓝 : 红」+ 队标（全房显示一致）；
+   自由混战没有队，沿用「你赢的局数 : 其他人赢的局数」。 */
 function winsHtml(){
-  var myIdx = 0, i;
-  if(gameMode === 'team'){ for(i=0;i<G.tanks.length;i++) if(G.tanks[i].isLocal) myIdx = (G.tanks[i].team === 1) ? 1 : 0; }
-  var mine = SESSION.wins[myIdx], foe = SESSION.wins[1 - myIdx];
-  return '<em class="winNum">' + mine + '</em> : <em class="loseNum">' + foe + '</em>';
+  if(gameMode === 'team'){
+    return '<i class="tg ca">蓝</i><em class="kA">' + (SESSION.wins[0] | 0) + '</em> : '
+         + '<i class="tg cb">红</i><em class="kB">' + (SESSION.wins[1] | 0) + '</em>';
+  }
+  return '<em class="winNum">' + (SESSION.wins[0] | 0) + '</em> : <em class="loseNum">' + (SESSION.wins[1] | 0) + '</em>';
 }
 
 function roundTipText(){
@@ -2113,9 +2114,8 @@ function roundTipText(){
   if(gameMode === 'team'){
     s += (G.teamWin === -1) ? '双方同归于尽'
        : (G.teamWin === myTeam) ? '你的队伍获胜' : '你的队伍输了';
-    var m2 = myTeamIdx(), kk3 = SESSION.teamKills || [0,0];
-    s += ' · 已打 ' + n + ' 局 · 胜局 ' + SESSION.wins[m2] + ' : ' + SESSION.wins[1 - m2]
-       + ' · 累计击倒 ' + (kk3[m2] | 0) + ' : ' + (kk3[1 - m2] | 0);
+    s += ' · 已打 ' + n + ' 局 · 胜局 ' + winsHtml()
+       + ' · 累计击倒 ' + teamKillsHtml(SESSION.teamKills);
   } else {
     s += t ? (t.isLocal ? '你赢了' : (t.name + ' 获胜')) : '同归于尽';
     var me = null;
@@ -6554,9 +6554,8 @@ function showResult(){
     }
     $('resRank').innerHTML = html;
     if(gameMode === 'team'){
-      var m3 = myTeamIdx();
       $('resSub').innerHTML = '全场 ' + roundsTxt + ' 局 · 胜局 ' + winsHtml()
-        + ' · 累计击倒 ' + (m3 === 1 ? (tkB | 0) : (tkA | 0)) + ' : ' + (m3 === 1 ? (tkA | 0) : (tkB | 0));
+        + ' · 累计击倒 ' + teamKillsHtml([tkA, tkB]);
     } else {
       var meKills = 0, kk;
       if(remote){ for(kk=0; kk<list.length; kk++) if(list[kk].local) meKills = list[kk].kills; }
