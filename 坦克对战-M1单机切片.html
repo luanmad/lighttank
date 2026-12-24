@@ -1945,11 +1945,20 @@ function renderBoard(){
   body.innerHTML = html;
   var tt = document.getElementById('boardTitle');
   if(tt){
-    var a = 0, b = 0;
-    for(i=0;i<arr.length;i++){ if(arr[i].t.team === 1) b += arr[i].kills; else a += arr[i].kills; }
+    /* 双方累计击倒按"这一场"的统计算（不是当前 tab 里的车，否则切到蓝队 tab 就只剩一边） */
+    var kp = [0, 0], kk2;
+    if(SESSION.fromHost || !SESSION.stat || !Object.keys(SESSION.stat).length){
+      kp = (SESSION.teamKills || [0,0]).slice(0,2);
+    } else {
+      for(kk2 in SESSION.stat) if(SESSION.stat.hasOwnProperty(kk2)){
+        var ke = SESSION.stat[kk2];
+        kp[(ke.team | 0) === 1 ? 1 : 0] += (ke.kills | 0);
+      }
+    }
+    if(!kp[0] && !kp[1]) kp = (SESSION.teamKills || [0,0]).slice(0,2);
     var nowRound = SESSION.rounds + (G.statDone ? 0 : 1);
     tt.innerHTML = '战 绩 榜 · 第 ' + nowRound + ' 局 · 胜局 ' + winsHtml()
-      + (gameMode === 'team' ? ' · 累计击倒 ' + a + ' : ' + b : '');
+      + (gameMode === 'team' ? ' · 累计击倒 ' + teamKillsHtml(kp) : '');
   }
 }
 var resHiddenByBoard = false;
@@ -2070,6 +2079,22 @@ function roundOutcome(){
   if(!G.winner) return '';
   return G.winner.isLocal ? 'win' : 'lose';
 }
+/* 我在哪一队：0=蓝 1=红（混战/单人恒 0） */
+function myTeamIdx(){
+  if(!G) return 0;
+  for(var i=0;i<G.tanks.length;i++) if(G.tanks[i].isLocal) return (G.tanks[i].team === 1) ? 1 : 0;
+  return 0;
+}
+/* 累计击倒统一成「我方 : 对方」，两边带蓝红队标。
+   以前这里固定是「蓝 : 红」，而旁边的胜局比分是「我方 : 对方」——
+   两块数字左右含义相反，站在红队的人一眼看不出哪个是自己。 */
+function teamKillsHtml(k){
+  k = k || SESSION.teamKills || [0,0];
+  var m = myTeamIdx();
+  var tagA = (m === 1) ? '<i class="tg cb">红</i>' : '<i class="tg ca">蓝</i>';
+  var tagB = (m === 1) ? '<i class="tg ca">蓝</i>' : '<i class="tg cb">红</i>';
+  return tagA + (k[m] | 0) + ' : ' + tagB + (k[1-m] | 0);
+}
 /* 胜局比分（我方在前）：返回带颜色的 HTML */
 function winsHtml(){
   var myIdx = 0, i;
@@ -2088,8 +2113,9 @@ function roundTipText(){
   if(gameMode === 'team'){
     s += (G.teamWin === -1) ? '双方同归于尽'
        : (G.teamWin === myTeam) ? '你的队伍获胜' : '你的队伍输了';
-    var a = SESSION.teamKills[0], b = SESSION.teamKills[1];
-    s += ' · 已打 ' + n + ' 局 · 胜局 ' + SESSION.wins[0] + ' : ' + SESSION.wins[1] + ' · 累计击倒 ' + a + ' : ' + b;
+    var m2 = myTeamIdx(), kk3 = SESSION.teamKills || [0,0];
+    s += ' · 已打 ' + n + ' 局 · 胜局 ' + SESSION.wins[m2] + ' : ' + SESSION.wins[1 - m2]
+       + ' · 累计击倒 ' + (kk3[m2] | 0) + ' : ' + (kk3[1 - m2] | 0);
   } else {
     s += t ? (t.isLocal ? '你赢了' : (t.name + ' 获胜')) : '同归于尽';
     var me = null;
@@ -6528,7 +6554,9 @@ function showResult(){
     }
     $('resRank').innerHTML = html;
     if(gameMode === 'team'){
-      $('resSub').innerHTML = '全场 ' + roundsTxt + ' 局 · 胜局 ' + winsHtml() + ' · 累计击倒 ' + tkA + ' : ' + tkB;
+      var m3 = myTeamIdx();
+      $('resSub').innerHTML = '全场 ' + roundsTxt + ' 局 · 胜局 ' + winsHtml()
+        + ' · 累计击倒 ' + (m3 === 1 ? (tkB | 0) : (tkA | 0)) + ' : ' + (m3 === 1 ? (tkA | 0) : (tkB | 0));
     } else {
       var meKills = 0, kk;
       if(remote){ for(kk=0; kk<list.length; kk++) if(list[kk].local) meKills = list[kk].kills; }
