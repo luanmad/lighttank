@@ -358,7 +358,7 @@
   /* 局间提示：手机竖屏（内置旋转）下会变成贴着屏幕边的一条长条，之前 nowrap + 12px
      一路顶满整屏，看着像一句巨大的标语。改成可折行 + 收窄 + 字号降一档，
      窄屏再降一档；次要信息（几秒后自动开下一局）用 span 弱化。 */
-  #rtip{position:fixed;left:50%;top:40px;transform:translateX(-50%);
+  #rtip{position:fixed;left:0;right:0;margin:0 auto;top:40px;
     padding:5px 12px;border-radius:16px;background:rgba(9,16,24,.82);
     border:1px solid rgba(120,180,220,.26);color:#cfe6f6;font-size:11.5px;
     line-height:1.45;letter-spacing:.3px;pointer-events:none;z-index:40;
@@ -688,8 +688,6 @@
   </div>
 </div>
 
-<div id="rtip" class="hide"></div>
-
 <!-- 联机：房间内 -->
 
 <!-- 扫码 -->
@@ -702,6 +700,8 @@
 </div>
 
 </div><!-- /#stage -->
+
+<div id="rtip" class="hide"></div>
 
 <!-- ===== 界面层：菜单 / 大厅 / 联机房 / 扫码 =====
      这些不放进 #stage：stage 在手机竖屏时会被整体旋转成横屏，
