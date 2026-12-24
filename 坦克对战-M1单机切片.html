@@ -367,6 +367,10 @@
   #resRank .r .k{color:#ffd479;font-variant-numeric:tabular-nums;}
   #resRank .r.me{color:#bfe9ff;}
   #resRank .r.me .n{color:#7fe4ff;}
+  #resRank .rt{display:inline-block;margin-left:5px;font-style:normal;font-size:9px;line-height:1;
+    padding:2px 4px;border-radius:3px;vertical-align:1px;}
+  #resRank .rt.ca{color:#9fe4ff;background:rgba(79,210,255,.17);border:1px solid rgba(79,210,255,.42);}
+  #resRank .rt.cb{color:#ffbfa4;background:rgba(255,122,61,.17);border:1px solid rgba(255,122,61,.42);}
   #qrWrap{background:#fff;padding:8px;border-radius:14px;margin:10px 0 6px;line-height:0;}
   #qrCanvas{width:min(70vw,300px);height:min(70vw,300px);}
   .codelabel{font-size:11px;color:#7d97ad;margin-top:6px;}
@@ -4999,7 +5003,7 @@ function buildSnap(includeBullets){
     // 全场累计（房主算好发给房客，避免两边各算一套对不上）
     var rl = sessionRankList();
     o.sr = SESSION.rounds; o.stk = SESSION.teamKills.slice(); o.sw = SESSION.wins.slice(); o.sk = [];
-    for(var q3=0;q3<rl.length;q3++) o.sk.push([rl[q3].name, rl[q3].kills, rl[q3].local?1:0]);
+    for(var q3=0;q3<rl.length;q3++) o.sk.push([rl[q3].name, rl[q3].kills, rl[q3].local?1:0, rl[q3].team|0]);
   }
   if(includeBullets !== false){
     for(var b=0;b<G.bullets.length;b++){
@@ -6374,7 +6378,7 @@ function showResult(){
       list = [];
       for(var rq=0; rq<SESSION.rankRemote.length; rq++){
         var rr = SESSION.rankRemote[rq];
-        list.push({ name:rr[0], kills:rr[1], local:!!rr[2] });
+        list.push({ name:rr[0], kills:rr[1], local:!!rr[2], team:(rr.length > 3 ? rr[3] : null) });
       }
       roundsTxt = SESSION.roundsRemote; tkA = SESSION.teamKillsRemote[0]; tkB = SESSION.teamKillsRemote[1];
     } else {
@@ -6384,7 +6388,9 @@ function showResult(){
       var e2 = list[ri];
       if(!e2.kills && !e2.local) continue;
       shown++;
-      html += '<div class="r' + (e2.local ? ' me' : '') + '"><span class="n">' + (shown) + '. ' + e2.name + '</span>'
+      var tmTag2 = (gameMode === 'team' && (e2.team === 0 || e2.team === 1))
+        ? '<i class="rt ' + (e2.team === 1 ? 'cb' : 'ca') + '">' + (e2.team === 1 ? '红' : '蓝') + '</i>' : '';
+      html += '<div class="r' + (e2.local ? ' me' : '') + '"><span class="n">' + (shown) + '. ' + esc(e2.name) + tmTag2 + '</span>'
             + '<span class="k">' + e2.kills + '</span></div>';
     }
     $('resRank').innerHTML = html;
