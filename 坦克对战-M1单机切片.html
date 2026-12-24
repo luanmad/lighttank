@@ -355,18 +355,27 @@
   #timeCustomRow span{font-size:11px;color:#8fb0c8;}
   #result .rauto{font-size:10.5px;color:#8fb0c8;margin-top:-2px;letter-spacing:.3px;}
   /* 局间提示：总时长还没打完时，只飘一行字，不给任何按钮 */
-  #rtip{position:fixed;left:50%;top:44px;transform:translateX(-50%);
-    padding:6px 14px;border-radius:999px;background:rgba(9,16,24,.82);
-    border:1px solid rgba(120,180,220,.26);color:#cfe6f6;font-size:12px;
-    letter-spacing:.4px;pointer-events:none;z-index:40;white-space:nowrap;
+  /* 局间提示：手机竖屏（内置旋转）下会变成贴着屏幕边的一条长条，之前 nowrap + 12px
+     一路顶满整屏，看着像一句巨大的标语。改成可折行 + 收窄 + 字号降一档，
+     窄屏再降一档；次要信息（几秒后自动开下一局）用 span 弱化。 */
+  #rtip{position:fixed;left:50%;top:40px;transform:translateX(-50%);
+    padding:5px 12px;border-radius:16px;background:rgba(9,16,24,.82);
+    border:1px solid rgba(120,180,220,.26);color:#cfe6f6;font-size:11.5px;
+    line-height:1.45;letter-spacing:.3px;pointer-events:none;z-index:40;
+    text-align:center;white-space:normal;box-sizing:border-box;
+    width:max-content;max-width:calc(100vw - 28px);
     box-shadow:0 6px 18px rgba(0,0,0,.4);}
+  #rtip .rt2{opacity:.68;}
+  /* 竖屏（内置旋转）左右两侧各有一条竖排 UI（品牌 / 你·出局），提示条左右让出位置，别压字 */
+  @media (max-width:430px){ #rtip{font-size:10.5px;padding:4px 10px;line-height:1.4;top:50px;max-width:calc(100vw - 104px);} }
   #rtip.hide{display:none;}
   #rtip.win{color:#8ef7bf;border-color:rgba(90,240,160,.55);box-shadow:0 6px 18px rgba(0,0,0,.4),0 0 14px rgba(70,230,150,.18);}
   #rtip.lose{color:#ffb0a4;border-color:rgba(255,110,90,.5);box-shadow:0 6px 18px rgba(0,0,0,.4),0 0 14px rgba(255,90,70,.16);}
-  #rtip.win span,#rtip.lose span{color:inherit;}
+  #rtip.win .rt2,#rtip.lose .rt2{color:inherit;}
   .winNum{color:#5ef2a0;font-weight:800;font-style:normal;}
   .kA{color:#8fe4ff;font-weight:800;font-style:normal;}
   .kB{color:#ffab8c;font-weight:800;font-style:normal;}
+  .kp{display:inline-block;white-space:nowrap;}
   .loseNum{color:#ff6b5e;font-weight:800;font-style:normal;}
   /* 全场累计排名 */
   #resRank{display:flex;flex-direction:column;gap:3px;margin-top:2px;width:100%;}
@@ -2092,14 +2101,15 @@ function myTeamIdx(){
    抢着报数时不会有人说"我是 9 还是 12"；队标保证左右不会被看反。 */
 function teamKillsHtml(k){
   k = k || SESSION.teamKills || [0,0];
-  return '<i class="tg ca">蓝</i><em class="kA">' + (k[0] | 0) + '</em> : <i class="tg cb">红</i><em class="kB">' + (k[1] | 0) + '</em>';
+  return '<span class="kp"><i class="tg ca">蓝</i><em class="kA">' + (k[0] | 0) + '</em> : '
+       + '<i class="tg cb">红</i><em class="kB">' + (k[1] | 0) + '</em></span>';
 }
 /* 胜局比分：两队模式固定「蓝 : 红」+ 队标（全房显示一致）；
    自由混战没有队，沿用「你赢的局数 : 其他人赢的局数」。 */
 function winsHtml(){
   if(gameMode === 'team'){
-    return '<i class="tg ca">蓝</i><em class="kA">' + (SESSION.wins[0] | 0) + '</em> : '
-         + '<i class="tg cb">红</i><em class="kB">' + (SESSION.wins[1] | 0) + '</em>';
+    return '<span class="kp"><i class="tg ca">蓝</i><em class="kA">' + (SESSION.wins[0] | 0) + '</em> : '
+         + '<i class="tg cb">红</i><em class="kB">' + (SESSION.wins[1] | 0) + '</em></span>';
   }
   return '<em class="winNum">' + (SESSION.wins[0] | 0) + '</em> : <em class="loseNum">' + (SESSION.wins[1] | 0) + '</em>';
 }
@@ -2114,8 +2124,10 @@ function roundTipText(){
   if(gameMode === 'team'){
     s += (G.teamWin === -1) ? '双方同归于尽'
        : (G.teamWin === myTeam) ? '你的队伍获胜' : '你的队伍输了';
-    s += ' · 已打 ' + n + ' 局 · 胜局 ' + winsHtml()
-       + ' · 累计击倒 ' + teamKillsHtml(SESSION.teamKills);
+    /* 每组「标签 + 比分」包成不可拆的块：窄屏折行时不会出现"胜局"孤零零掉在行尾 */
+    s += ' · <span class="kp">已打 ' + n + ' 局</span>'
+       + ' · <span class="kp">胜局 ' + winsHtml() + '</span>'
+       + ' · <span class="kp">累计击倒 ' + teamKillsHtml(SESSION.teamKills) + '</span>';
   } else {
     s += t ? (t.isLocal ? '你赢了' : (t.name + ' 获胜')) : '同归于尽';
     var me = null;
@@ -2190,7 +2202,7 @@ function autoNextTick(){
     return;
   }
   if(!G || G.timeUp) return;
-  roundTip(roundTipText() + ' <span>· ' + Math.ceil(left/1000) + ' 秒后自动开下一局</span>', roundOutcome());
+  roundTip(roundTipText() + ' <span class="rt2 kp">· ' + Math.ceil(left/1000) + ' 秒后自动开下一局</span>', roundOutcome());
 }
 
 /* ---- 总游玩时长（不是单局）：一张地图反复打，累计玩满 N 分钟才结算 ---- */
@@ -5857,6 +5869,11 @@ function hidePhysHint(){
 }
 
 function applyStage(){
+  /* 手机竖屏是靠把 #stage 整体 rotate(±90°) 造横屏的，提示条挂在 stage 里就会被一起转成
+     一条竖着读的长条。它是纯文字提示，不需要跟着画面转 —— 旋转模式下直接挂到 body，
+     在屏幕上正立横排，折成两三行就收工。 */
+  var _rt = document.getElementById('rtip');
+  if(_rt && rot && _rt.parentNode !== document.body) document.body.appendChild(_rt);
   if(!rot){
     stage.style.width = LW + 'px';
     stage.style.height = LH + 'px';
