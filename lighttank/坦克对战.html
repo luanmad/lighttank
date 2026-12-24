@@ -322,6 +322,11 @@
     background:rgba(255,255,255,.06);border:1px solid rgba(120,180,220,.22);
     color:#cfe0f0;font-size:15px;cursor:pointer;}
   #ffaBox,#teamBox{display:flex;flex-direction:column;gap:4px;align-items:center;}
+  /* 档位扩到 9 个后，窄屏（320~420）一行会贴边，这里收一点宽度和间距 */
+  @media (max-width:430px){
+    .cntrow{gap:4px;}
+    #cntRow .cntb,#foeRow .cntb{width:31px;font-size:14px;border-radius:9px;}
+  }
   #ffaBox.hide,#teamBox.hide{display:none;}
   #teamBox .cnthd{margin-top:2px;}
   .modeb{padding:6px 14px;border-radius:10px;font-size:12.5px;color:#c3d8e8;
@@ -700,17 +705,21 @@
         <div class="numctl" id="nickSave">存</div></div>
       <div class="cnthd">模式</div>
       <div class="cntrow" id="modeRow">
-        <div class="modeb on" data-m="ffa">自由混战</div>
+        <div class="modeb on" data-m="ffa">人机对战</div>
         <div class="modeb" data-m="team">两队对战</div>
       </div>
       <div id="ffaBox">
-        <div class="cnthd">敌人数量（最多 5 个）</div>
+        <div class="cnthd">敌人数量（1~9，含你共 10 辆）</div>
         <div class="cntrow" id="cntRow">
           <div class="cntb on" data-n="1">1</div>
           <div class="cntb" data-n="2">2</div>
           <div class="cntb" data-n="3">3</div>
           <div class="cntb" data-n="4">4</div>
           <div class="cntb" data-n="5">5</div>
+          <div class="cntb" data-n="6">6</div>
+          <div class="cntb" data-n="7">7</div>
+          <div class="cntb" data-n="8">8</div>
+          <div class="cntb" data-n="9">9</div>
         </div>
       </div>
       <div id="teamBox" class="hide">
@@ -722,13 +731,17 @@
           <div class="cntb" data-n="3">3</div>
           <div class="cntb" data-n="4">4</div>
         </div>
-        <div class="cnthd">敌人</div>
+        <div class="cnthd">敌人（1~9，队友 + 敌人 + 你 不超过 10 辆）</div>
         <div class="cntrow" id="foeRow">
           <div class="cntb" data-n="1">1</div>
           <div class="cntb on" data-n="2">2</div>
           <div class="cntb" data-n="3">3</div>
           <div class="cntb" data-n="4">4</div>
           <div class="cntb" data-n="5">5</div>
+          <div class="cntb" data-n="6">6</div>
+          <div class="cntb" data-n="7">7</div>
+          <div class="cntb" data-n="8">8</div>
+          <div class="cntb" data-n="9">9</div>
         </div>
       </div>
       <div class="cnthd">地图（<span id="mapCnt">5</span> 张）· <span id="mapNow">广场</span></div>
@@ -1067,7 +1080,8 @@ function hitMap(cx,cy,r){
    ========================================================= */
 var COLORS = ['#4fd2ff','#ff8a5c','#7be0a6','#ffd166','#c084fc','#ff6fae','#76e3c4','#ffa5d2','#9be36a','#8fb4ff'];
 var TEAM_A = ['#4fd2ff','#2ee6a8','#8aa8ff','#6ee7f9','#a7ffd8'];   // A 队：青 / 薄荷 / 淡紫蓝 / 浅青 / 淡绿
-var TEAM_B = ['#ff7a3d','#ff4d6d','#ffc23d','#ff9f1c','#ff5ea8'];   // B 队：橙 / 洋红 / 琥珀 / 橘黄 / 玫红
+var TEAM_B = ['#ff7a3d','#ff4d6d','#ffc23d','#ff9f1c','#ff5ea8',
+              '#ff8a5c','#ffd166','#ff6fae','#ffa5d2'];            // B 队：橙 / 洋红 / 琥珀 / 橘黄 / 玫红 / 珊瑚 / 亮金 / 品红 / 浅粉（前 5 个是 5v5 的槽位色）
 /* 机器人名字跟着「配色」走：同一个颜色永远是同一个名字，换局、换房、加人减人都不变。
    真人不受影响，一律用玩家自己的昵称。 */
 var BOT_NAMES = {
@@ -1159,18 +1173,21 @@ function newRound(){
         G.tanks.push(makeTank(idc++, sp2[0], sp2[1], TEAM_A[(i2+1) % 5], true, '友' + (i2+1), false, 0));
       }
       // B 队：敌人（最多 5 个），全部落在右侧敌方阵营
-      var foes = Math.max(1, Math.min(5, foeCount));
+      var matesN = Math.max(0, Math.min(4, mates));
+      var foes = Math.max(1, Math.min(9, foeCount));
+      if(matesN + foes > 9) foes = Math.max(1, 9 - matesN);   // 含你共 10 辆封顶
+      if(pb.length < foes) pb = pickSpawns(foes, ZONE.b0, ZONE.b1, rnd, 3.2);   // 敌人数超过 5 时补够出生点
       for(i2=0;i2<foes;i2++){
         sp2 = pb[i2] || pb[0];
-        G.tanks.push(makeTank(idc++, sp2[0], sp2[1], TEAM_B[i2 % 5], true, '敌' + (i2+1), false, 1));
+        G.tanks.push(makeTank(idc++, sp2[0], sp2[1], TEAM_B[i2 % TEAM_B.length], true, '敌' + (i2+1), false, 1));
       }
     } else {
-      var cnt0 = Math.max(1, Math.min(5, botCount));
+      var cnt0 = Math.max(1, Math.min(9, botCount));
       var pf = pickSpawns(cnt0 + 1, 1, N-2, rnd, 3.8);   // 混战：全图随机
       G.tanks.push(makeTank(1, pf[0][0], pf[0][1], COLORS[0], false, '你', true, 0));
       for(var bi=1; bi<=cnt0; bi++){
         var sp = pf[bi] || pf[0];
-        G.tanks.push(makeTank(bi+1, sp[0], sp[1], COLORS[bi], true, 'AI·' + bi, false, bi));
+        G.tanks.push(makeTank(bi+1, sp[0], sp[1], COLORS[bi % COLORS.length], true, 'AI·' + bi, false, bi));
       }
     }
   } else if(mode === 'net' && ROOM.multi && ROOM.roster.length){
@@ -3706,6 +3723,7 @@ function lobbyRescan(){
 
 /* ---------- 大厅：表单 ---------- */
 function lobbySyncForm(){
+  clampLob();                      // 先按规则钳位，再渲染，界面数字永远等于真正生效的值
   var box = $('lobMode');
   if(box){
     var bs = box.querySelectorAll('.mcard');
@@ -3729,7 +3747,13 @@ function lobbySyncForm(){
   if(!LOBCFG.code) LOBCFG.code = String(Math.floor(1000 + Math.random() * 9000));
   if($('lobCodeInput')) $('lobCodeInput').value = LOBCFG.code;
   if($('lobCodeInput')) $('lobCodeInput').disabled = !LOBCFG.needCode;
-  clampLob();
+}
+var _lobHintT = 0;
+function lobHint(msg){
+  var el = $('lobTip'); if(!el) return;
+  el.textContent = msg;
+  clearTimeout(_lobHintT);
+  _lobHintT = setTimeout(function(){ var e2 = $('lobTip'); if(e2) e2.textContent = '点房间名直接进；带 🔒 的要输房间号'; }, 2600);
 }
 function clampLob(){
   LOBCFG.cap = Math.max(2, Math.min(10, LOBCFG.cap || 10));
@@ -6644,8 +6668,26 @@ function bindNumRow(id, setter){
     sfxTap();
   });
 }
-bindNumRow('mateRow', function(n){ mateCount = n; });
-bindNumRow('foeRow',  function(n){ foeCount = n; });
+/* 人数档位高亮重画（互锁后要把被改掉的那个也一起更新） */
+function syncCountRows(){
+  function mark(id, val){
+    var box = $(id); if(!box) return;
+    var bs = box.querySelectorAll('.cntb');
+    for(var i=0;i<bs.length;i++) bs[i].classList.toggle('on', (parseInt(bs[i].getAttribute('data-n'), 10) || 0) === val);
+  }
+  mark('mateRow', mateCount); mark('foeRow', foeCount); mark('cntRow', botCount);
+}
+/* 两队对战：队友 + 敌人 + 你 ≤ 10 → 队友 + 敌人 ≤ 9 */
+bindNumRow('mateRow', function(n){
+  mateCount = Math.max(0, Math.min(4, n));
+  if(mateCount + foeCount > 9) foeCount = Math.max(1, 9 - mateCount);
+  syncCountRows(); syncMenuRules();
+});
+bindNumRow('foeRow', function(n){
+  foeCount = Math.max(1, Math.min(9, n));
+  if(mateCount + foeCount > 9) mateCount = Math.max(0, 9 - foeCount);
+  syncCountRows(); syncMenuRules();
+});
 
 $('cntRow').addEventListener('click', function(e){
   var el = e.target.closest('.cntb');
@@ -6653,7 +6695,7 @@ $('cntRow').addEventListener('click', function(e){
   var all = this.querySelectorAll('.cntb');
   for(var i=0;i<all.length;i++) all[i].classList.remove('on');
   el.classList.add('on');
-  botCount = parseInt(el.getAttribute('data-n'), 10) || 1;
+  botCount = Math.max(1, Math.min(9, parseInt(el.getAttribute('data-n'), 10) || 1));
 });
 $('btnDuo').addEventListener('click', function(){
   fsAuto(); mode = 'duo'; hide('menu'); sessionReset(); newRound(); resetHUD();
@@ -6702,17 +6744,29 @@ if($('lobMode')) $('lobMode').addEventListener('click', function(e){
   sfxTap(); lobSetMode(el.getAttribute('data-m'));
 });
 if($('capMinus')) $('capMinus').addEventListener('click', function(){
-  LOBCFG.cap -= (LOBCFG.mode === 'team' ? 2 : 1); sfxTap(); lobbySyncForm();
+  var c0 = LOBCFG.cap; LOBCFG.cap -= 1; sfxTap(); lobbySyncForm();
+  if(LOBCFG.cap === c0) lobHint('总人数最少 2 人');
 });
 if($('capPlus')) $('capPlus').addEventListener('click', function(){
-  LOBCFG.cap += (LOBCFG.mode === 'team' ? 2 : 1); sfxTap(); lobbySyncForm();
+  var c0 = LOBCFG.cap; LOBCFG.cap += 1; sfxTap(); lobbySyncForm();
+  if(LOBCFG.cap === c0) lobHint('总人数最多 10 人');
 });
-if($('botMinus')) $('botMinus').addEventListener('click', function(){ LOBCFG.bots--; sfxTap(); lobbySyncForm(); });
-if($('botPlus')) $('botPlus').addEventListener('click', function(){ LOBCFG.bots++; sfxTap(); lobbySyncForm(); });
-if($('botAMinus')) $('botAMinus').addEventListener('click', function(){ LOBCFG.botsA--; sfxTap(); lobbySyncForm(); });
-if($('botAPlus')) $('botAPlus').addEventListener('click', function(){ LOBCFG.botsA++; sfxTap(); lobbySyncForm(); });
-if($('botBMinus')) $('botBMinus').addEventListener('click', function(){ LOBCFG.botsB--; sfxTap(); lobbySyncForm(); });
-if($('botBPlus')) $('botBPlus').addEventListener('click', function(){ LOBCFG.botsB++; sfxTap(); lobbySyncForm(); });
+/* 加减机器人：只要不超过总人数就随便加，蓝红各队最多 5（配色只有 5 套） */
+function lobBotStep(delta, side){
+  var before = (side == null) ? LOBCFG.bots : (side === 0 ? LOBCFG.botsA : LOBCFG.botsB);
+  if(side == null) LOBCFG.bots += delta;
+  else if(side === 0) LOBCFG.botsA += delta;
+  else LOBCFG.botsB += delta;
+  sfxTap(); lobbySyncForm();
+  var after = (side == null) ? LOBCFG.bots : (side === 0 ? LOBCFG.botsA : LOBCFG.botsB);
+  if(delta > 0 && after === before) lobHint('加不上了：总人数上限 ' + LOBCFG.cap + ' 人（含你自己）' + (side != null ? '，或该队已满 5 人' : ''));
+}
+if($('botMinus')) $('botMinus').addEventListener('click', function(){ lobBotStep(-1, null); });
+if($('botPlus')) $('botPlus').addEventListener('click', function(){ lobBotStep(1, null); });
+if($('botAMinus')) $('botAMinus').addEventListener('click', function(){ lobBotStep(-1, 0); });
+if($('botAPlus')) $('botAPlus').addEventListener('click', function(){ lobBotStep(1, 0); });
+if($('botBMinus')) $('botBMinus').addEventListener('click', function(){ lobBotStep(-1, 1); });
+if($('botBPlus')) $('botBPlus').addEventListener('click', function(){ lobBotStep(1, 1); });
 if($('lobSideWrap')) $('lobSideWrap').addEventListener('click', function(e){
   var el = e.target.closest('.sideb'); if(!el) return;
   LOBCFG.side = parseInt(el.getAttribute('data-s'), 10) || 0;
