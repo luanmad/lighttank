@@ -479,6 +479,12 @@
   .mbadge.team{color:#bff0ff;background:rgba(79,210,255,.16);border:1px solid rgba(79,210,255,.45);}
   .mbadge.lock{color:#ffd479;background:rgba(255,200,90,.13);border:1px solid rgba(255,200,90,.4);}
   .lobempty{font-size:11.5px;color:#7d97ad;text-align:center;padding:16px 0;}
+  .lobrefwrap{display:flex;align-items:center;gap:8px;}
+  .lobref{font-size:11px;padding:3px 10px;border-radius:999px;cursor:pointer;user-select:none;
+    color:#bff0ff;background:rgba(79,210,255,.13);border:1px solid rgba(79,210,255,.42);white-space:nowrap;
+    transition:background .15s,border-color .15s;}
+  .lobref:hover{border-color:#4fd2ff;background:rgba(79,210,255,.24);}
+  .lobref.busy{opacity:.5;}
   /* 手机竖屏/窄屏：大厅两栏改上下堆叠，别把按钮和房间名挤掉 */
   @media (max-width:780px){
     #lobby .lobwrap{flex-direction:column;width:94vw;max-height:none;overflow:auto;padding-bottom:8px;}
@@ -515,13 +521,16 @@
     background:rgba(18,26,36,.85);border:1px solid rgba(255,255,255,.1);color:#cfe0f2;
     font-size:17px;display:none;align-items:center;justify-content:center;z-index:16;}
   #flipBtn.show{display:flex;}
-  #statusBar{position:fixed;left:0;right:0;bottom:0;height:24px;display:flex;
-    align-items:center;justify-content:space-between;padding:0 12px;
+  #statusBar{position:fixed;left:0;right:0;bottom:0;min-height:24px;display:flex;
+    align-items:center;justify-content:space-between;padding:3px 12px;
     background:linear-gradient(180deg,rgba(8,20,32,.85),rgba(5,13,21,.95));
     border-top:1px solid rgba(90,170,230,.18);color:#8fb4cf;font-size:10.5px;
     letter-spacing:.6px;z-index:6;pointer-events:none;
     font-variant-numeric:tabular-nums;}
   #statusBar span:last-child{color:#cfe6f8;}
+  #statusBar .sbinfo{display:flex;flex-direction:column;line-height:1.15;gap:1px;}
+  #statusBar .sbinfo em{font-style:normal;}
+  #statusBar .sbu{font-size:9px;color:#6f93ad;letter-spacing:.3px;}
   /* 总倒计时：屏幕正上方居中 */
   #clockTop{position:fixed;left:50%;top:7px;transform:translateX(-50%);z-index:22;
     display:flex;align-items:baseline;gap:7px;padding:3px 13px 4px;border-radius:999px;
@@ -640,7 +649,7 @@
 <div id="aimKnob"></div>
 <div id="fireHint">按住开火</div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span>小众乐乐•光影坦克</span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -658,7 +667,7 @@
     <div class="rauto" id="resAuto"></div>
     <div class="rbtns">
       <div class="btn ghost" id="btnBack">回主菜单</div>
-      <div class="btn" id="btnAgain">再来一局</div>
+      <div class="btn" id="btnAgain">再来一场</div>
     </div>
   </div>
 </div>
@@ -810,8 +819,10 @@
       <div class="btn ghost" id="lobBack">返回</div>
     </div>
     <div class="lobcol">
-      <div class="row2" style="justify-content:space-between">
-        <h1 style="margin:0">在线房间</h1><span class="lab" id="lobCount">0 / 10</span>
+      <div class="row2" style="justify-content:space-between;gap:8px">
+        <h1 style="margin:0">在线房间</h1>
+        <div class="lobrefwrap"><span class="lab" id="lobCount">0 / 10</span>
+          <div class="lobref" id="lobRefresh" title="重新扫描在线房间">刷新</div></div>
       </div>
       <input type="text" id="lobSearch" placeholder="搜索房间名…">
       <div id="lobList"><div class="lobempty">正在扫描房间…</div></div>
@@ -1124,7 +1135,7 @@ function newRound(){
     flash: 0,
     teamWin: -1
   };
-  running = true;                 // 任何一条开局路径（首次/go/续局/再来一局）都必须把循环打开
+  running = true;                 // 任何一条开局路径（首次/go/续局/再来一场）都必须把循环打开
   autoNextAt = 0;
   // 每局打完 roomAfterRound() 会把 started/running 放开（好让新人进房），
   // 下一局必须在这里重新打上，否则房主会把所有 m.i 输入当成“还没开局”丢掉 →
@@ -3676,6 +3687,21 @@ function lobbyRender(){
   }
   box.innerHTML = html || '<div class="lobempty">' + (q ? '没搜到这个房间' : '附近还没人开房，自己开一间吧') + '</div>';
   if($('lobCount')) $('lobCount').textContent = shown + ' / 10';
+}
+
+/* 手动刷新在线房间：清列表 → 重连大厅主题重收一轮公告 → 重探本地服务器 */
+function lobbyRescan(){
+  LOBBY.list = {}; LOBBY.search = '';
+  if($('lobSearch')) $('lobSearch').value = '';
+  if($('lobList')) $('lobList').innerHTML = '<div class="lobempty">正在刷新在线房间…</div>';
+  if($('lobCount')) $('lobCount').textContent = '0 / 10';
+  if($('lobTip')) $('lobTip').textContent = '点房间名直接进；带 🔒 的要输房间号';
+  NETAPI.checked = false; NETAPI.ok = false; netApiProbe();
+  if($('lobSrv')) $('lobSrv').textContent = '本地服务器：检测中…';
+  try{ mqConnect(LOBBY_TOPIC, onMq, function(){}, function(err){ if($('lobTip')) $('lobTip').textContent = err; }); }catch(e){}
+  var b = $('lobRefresh');
+  if(b){ b.classList.add('busy'); setTimeout(function(){ b.classList.remove('busy'); }, 900); }
+  setTimeout(function(){ lobbyPrune(); lobbyRender(); }, 800);   // 收一轮公告再刷屏
 }
 
 /* ---------- 大厅：表单 ---------- */
@@ -6430,7 +6456,7 @@ function showResult(){
   }
   var usedTxt = '用时 ' + fmtClock(G.t);
   $('resAuto').textContent = '';
-  $('btnAgain').textContent = '再来一局';
+  $('btnAgain').textContent = '再来一场';
   hideRoundTip();
   $('resRank').innerHTML = '';
   if(G.timeUp){
@@ -6438,10 +6464,10 @@ function showResult(){
     var remote = (mode === 'net' && NET.role === 'guest' && !SESSION.fromHost && SESSION.rankRemote) ? true : false;
     var myKey = null;
     if(G) for(var mi=0; mi<G.tanks.length; mi++) if(G.tanks[mi].isLocal) myKey = tankStatKey(G.tanks[mi]);
-    $('btnAgain').textContent = '再来一局';
+    $('btnAgain').textContent = '再来一场';
     $('resAuto').textContent = (mode === 'net' && NET.role === 'guest')
       ? '本场打完 · 等房主开新的一场'
-      : '本场打完 · 「再来一局」重新计时，或回主菜单';
+      : '本场打完 · 「再来一场」重新计时，或回主菜单';
     // 全场累计排名（联机房客直接用房主的累计，避免两边算岔）
     var list, shown = 0, html = '', roundsTxt, tkA, tkB;
     if(remote){
@@ -6729,6 +6755,7 @@ if($('lobNick')){
   $('lobNick').addEventListener('input', function(){ setName(this.value); });
   $('lobNick').addEventListener('change', function(){ setName(this.value); });
 }
+if($('lobRefresh')) $('lobRefresh').addEventListener('click', function(){ try{ sfxTap(); }catch(e){} lobbyRescan(); });
 if($('lobList')) $('lobList').addEventListener('click', function(e){
   var it = e.target.closest('.roomitem'); if(!it) return;
   sfxTap(); joinFromLobby(it.getAttribute('data-i'));
@@ -6779,7 +6806,7 @@ $('btnNetBack').addEventListener('click', function(){
 });
 function doRematch(newSession, seed){
   hide('result'); hideRoundTip();
-  $('btnAgain').textContent = '再来一局'; $('resAuto').textContent = '';
+  $('btnAgain').textContent = '再来一场'; $('resAuto').textContent = '';
   if(newSession) sessionReset();
   /* 出生点种子必须两端完全一致：房主在 next/go 消息里把算好的种子发过来，客端直接用；
      只有单机/没给种子时才自己递推。以前客端续局用本地旧种子先摆一遍位置，
