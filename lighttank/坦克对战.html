@@ -237,6 +237,8 @@
   .kf b{font-weight:600;max-width:52px;overflow:hidden;text-overflow:ellipsis;}
   .kf .vic{max-width:52px;overflow:hidden;text-overflow:ellipsis;}
   .kf .ky{flex:0 0 auto;font-size:8.5px;opacity:.92;margin-left:-2px;}
+  /* "（我）"：击杀播报 / 战绩榜 / 结算榜共用 */
+  .kme{flex:0 0 auto;font-weight:400;font-size:.88em;color:#8dffb4;opacity:.92;}
   .kf svg{flex:0 0 auto;opacity:.92;}
   /* 统一"蓝/红"队标（击杀播报 / 战绩榜 / 结算榜共用一套样式） */
   .tg{display:inline-block;flex:0 0 auto;font-style:normal;font-weight:600;font-size:9px;line-height:1;
@@ -1805,9 +1807,9 @@ function killFeedAdd(kT, vT){
   var box = document.getElementById('killfeed');
   if(!box) return;
   var kn = kT ? tName(kT) : '环境';
-  /* "（你）"两种情况都要有：你是击杀者、或你是被击杀者 */
+  /* "（我）"两种情况都要有：我是击杀者、或我是被击杀者 */
   var youTag = function(t, col){
-    return (t && t.isLocal) ? '<span class="ky" style="color:' + col + '">（你）</span>' : '';
+    return (t && t.isLocal) ? '<span class="ky" style="color:' + col + '">（我）</span>' : '';
   };
   var kc = kT ? kT.color : '#9fb8ce';
   var d = document.createElement('div');
@@ -1894,10 +1896,11 @@ function renderBoard(){
     if(BOARD_TAB === 'all' && gameMode === 'team'){
       tmTag = '<span class="tg ' + (t.team === 1 ? 'cb' : 'ca') + '">' + (t.team === 1 ? '红' : '蓝') + '</span>';
     }
+    var meTag = t.isLocal ? '<span class="kme">（我）</span>' : '';
     html += '<div class="bdrow' + (t.isLocal ? ' me' : '') + (t.alive ? '' : ' dead') + '">' +
       '<span class="brk">' + (i + 1) + '</span>' +
       '<span class="sw" style="background:' + t.color + '"></span>' +
-      '<span class="bn">' + esc(tName(t)) + tmTag + (t.alive ? '' : ' <span style="color:#ff8a7a;font-size:10px">阵亡</span>') + '</span>' +
+      '<span class="bn">' + esc(tName(t)) + meTag + tmTag + (t.alive ? '' : ' <span style="color:#ff8a7a;font-size:10px">阵亡</span>') + '</span>' +
       '<span class="bk">' + r.kills + '</span>' +
       '<span class="bs">' + r.deaths + '</span></div>';
   }
@@ -6413,7 +6416,8 @@ function showResult(){
       shown++;
       var tmTag2 = (gameMode === 'team' && (e2.team === 0 || e2.team === 1))
         ? '<i class="tg ' + (e2.team === 1 ? 'cb' : 'ca') + '">' + (e2.team === 1 ? '红' : '蓝') + '</i>' : '';
-      html += '<div class="r' + (e2.local ? ' me' : '') + '"><span class="n">' + (shown) + '. ' + esc(e2.name) + tmTag2 + '</span>'
+      var meTag2 = e2.local ? '<span class="kme">（我）</span>' : '';
+      html += '<div class="r' + (e2.local ? ' me' : '') + '"><span class="n">' + (shown) + '. ' + esc(e2.name) + meTag2 + tmTag2 + '</span>'
             + '<span class="k">' + e2.kills + '</span></div>';
     }
     $('resRank').innerHTML = html;
