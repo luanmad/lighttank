@@ -355,20 +355,16 @@
   #timeCustomRow span{font-size:11px;color:#8fb0c8;}
   #result .rauto{font-size:10.5px;color:#8fb0c8;margin-top:-2px;letter-spacing:.3px;}
   /* 局间提示：总时长还没打完时，只飘一行字，不给任何按钮 */
-  /* 局间提示：用全屏 fixed 容器 + flex 居中（不再依赖 left:50%/margin auto，
-     这两种在旋转舞台、缩放视口里都算过歪）。竖屏不会跟着舞台旋转。 */
-  #rtip{position:fixed;top:0;left:0;right:0;bottom:0;width:100%;height:100%;
-    display:flex;flex-direction:row;justify-content:center;align-items:flex-start;
-    padding:32px 10px 0;pointer-events:none;z-index:40;box-sizing:border-box;
-    text-align:center;transform:none;}
-  #rtip .rtcard{display:block;margin:0 auto;padding:5px 11px;border-radius:14px;background:rgba(9,16,24,.82);
-    border:1px solid rgba(120,180,220,.26);color:#cfe6f6;font-size:10px;
-    line-height:1.5;letter-spacing:.2px;text-align:center;white-space:normal;
-    max-width:min(100%, calc(100vw - 76px));box-shadow:0 6px 18px rgba(0,0,0,.4);}
+  /* 局间提示：总时长还没打完时，只飘一行字，不给任何按钮（图2样式：跟随舞台旋转） */
+  #rtip{position:fixed;left:50%;top:44px;transform:translateX(-50%);
+    padding:6px 14px;border-radius:999px;background:rgba(9,16,24,.82);
+    border:1px solid rgba(120,180,220,.26);color:#cfe6f6;font-size:12px;
+    letter-spacing:.4px;pointer-events:none;z-index:40;white-space:nowrap;
+    box-shadow:0 6px 18px rgba(0,0,0,.4);}
   #rtip .rt2{opacity:.68;}
   #rtip.hide{display:none;}
-  #rtip.win .rtcard{color:#8ef7bf;border-color:rgba(90,240,160,.55);box-shadow:0 6px 18px rgba(0,0,0,.4),0 0 14px rgba(70,230,150,.18);}
-  #rtip.lose .rtcard{color:#ffb0a4;border-color:rgba(255,110,90,.5);box-shadow:0 6px 18px rgba(0,0,0,.4),0 0 14px rgba(255,90,70,.16);}
+  #rtip.win{color:#8ef7bf;border-color:rgba(90,240,160,.55);box-shadow:0 6px 18px rgba(0,0,0,.4),0 0 14px rgba(70,230,150,.18);}
+  #rtip.lose{color:#ffb0a4;border-color:rgba(255,110,90,.5);box-shadow:0 6px 18px rgba(0,0,0,.4),0 0 14px rgba(255,90,70,.16);}
   #rtip.win .rt2,#rtip.lose .rt2{color:inherit;}
   .winNum{color:#5ef2a0;font-weight:800;font-style:normal;}
   .kA{color:#8fe4ff;font-weight:800;font-style:normal;}
@@ -663,7 +659,7 @@
 <div id="aimKnob"></div>
 <div id="fireHint">按住开火</div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc · v1225c</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc · v1225d</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -697,9 +693,9 @@
   <div class="btn ghost" id="btnQuit">回主菜单</div>
 </div>
 
-</div><!-- /#stage -->
+<div id="rtip" class="hide"></div>
 
-<div id="rtip" class="hide"><div class="rtcard"></div></div>
+</div><!-- /#stage -->
 
 <!-- ===== 界面层：菜单 / 大厅 / 联机房 / 扫码 =====
      这些不放进 #stage：stage 在手机竖屏时会被整体旋转成横屏，
@@ -2066,8 +2062,7 @@ function checkOver(){
 var roundTipBase = '';
 function roundTip(html, cls){
   var el = $('rtip'); if(!el) return;
-  var card = el.querySelector('.rtcard') || el;
-  card.innerHTML = html;
+  el.innerHTML = html;
   el.classList.remove('win','lose');
   if(cls === 'win' || cls === 'lose') el.classList.add(cls);
   show('rtip');
@@ -5868,11 +5863,9 @@ function hidePhysHint(){
 }
 
 function applyStage(){
-  /* 手机竖屏是靠把 #stage 整体 rotate(±90°) 造横屏的，提示条挂在 stage 里就会被一起转成
-     一条竖着读的长条。它是纯文字提示，不需要跟着画面转 —— 旋转模式下直接挂到 body，
-     在屏幕上正立横排，折成两三行就收工。 */
+  /* 局间提示条恢复成跟随 #stage 一起旋转（图2样式），不再往 body 上搬。 */
   var _rt = document.getElementById('rtip');
-  if(_rt && rot && _rt.parentNode !== document.body) document.body.appendChild(_rt);
+  if(_rt && _rt.parentNode !== stage) stage.appendChild(_rt);
   if(!rot){
     stage.style.width = LW + 'px';
     stage.style.height = LH + 'px';
