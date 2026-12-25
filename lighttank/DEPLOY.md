@@ -457,6 +457,13 @@ sudo ./deploy/update.sh --rollback
 
 升级后它会打印新版本号。`backups/index.html.<时间戳>` 就是每个版本的快照，随时可以拿回滚。
 
+两点补充：
+
+- 脚本**只管 `index.html` 和 `server.py`**。包里 `deploy/` 下的 systemd / nginx 配置如果这个版本有改动，
+  脚本不会自动覆盖你线上的配置——先 `diff` 看一眼再决定要不要换，生产配置不该被静默替换。
+- 第一次用这个脚本时，把包里的 `deploy/update.sh` 拷到安装目录（`sudo install -m 755 deploy/update.sh /opt/app/games/lighttank/deploy/`），
+  以后就 `cd /opt/app/games/lighttank && sudo ./deploy/update.sh <包>` 直接用。
+
 ### 14.2 手工升级（不想用脚本 / 想自己控制）
 
 ```bash
