@@ -713,7 +713,7 @@
 <div id="aimKnob"></div>
 <div id="fireHint">按住开火</div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc · v1226l</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc · v1226m</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -1924,18 +1924,17 @@ function findTank(id){
 }
 /* 击杀播报：本局之内一直留着，不按时间消失；只有下一局开始才清空 */
 var KF_MAX = 10;          /* 一条不删会堆满右侧画面，超出的从最旧一条开始挤掉 */
-/* ===================== 连杀体系 + 命中反馈（v1226l） =====================
-   连杀：同一个人 6.5 秒内连续击杀逐级升级，2/3/4/5+ 级各有播报。
+/* ===================== 连杀体系 + 命中反馈（v1226m） =====================
+   连杀：级数 = 本局累计击杀数（1 杀起就有播报，不看时间间隔，阵亡/新局清零）。
      · 本地玩家 → 画面中央大字 + 用户提供的专属播报音（2/3/4 杀各一条，5 杀及以上用 pentakill，
        五杀播完之后再把 unbelievable 收尾放一遍，每局一次）
      · 其他人（机器人 / 队友 / 对手）→ 只在击杀条那一行挂「双杀 / 三杀」小徽章，全场都能看见
      · 被杀就断（阵亡时清零），开新局也清零
    命中反馈：打中别人 → 目标身上扩散白环 + 画面边缘暖金闪；击杀 → 金色大光环 + 白闪；
              剩最后一格血 → 画面边缘红色呼吸（纯 CSS，跟随舞台旋转）。 */
-/* 连杀窗口：坦克比 CS 慢得多（车慢、冷却 450ms、换弹 1.2s、还要等弹道飞过去），
-   4 秒窗口在一局里几乎凑不出第二杀 —— 实测真机上"连杀根本不出现"就是因为它。
-   放到 6.5 秒，三杀四杀才真的能打出来。 */
-var STREAK_WIN = 6500;
+/* 连杀级数 = 本局累计击杀数，不再看时间间隔：
+   一局打掉 1 辆就是一杀（FIRST BLOOD）、2 辆双杀、3 辆三杀……中间隔多久都算，
+   只有「被打死」和「开新局」两种清零。坦克节奏慢，按秒数掐断窗口时玩家永远凑不出连杀。 */
 var STREAK_TXT = ['', '一 杀', '双 杀', '三 杀', '四 杀', '五 杀', '六 杀', '七 杀', '八 杀', '九 杀', '十 杀'];
 var STREAK_EN  = ['', 'FIRST BLOOD', 'DOUBLE KILL', 'TRIPLE KILL', 'QUAD KILL', 'PENTA KILL', 'RAMPAGE', 'DOMINATING', 'UNSTOPPABLE', 'GODLIKE', 'LEGENDARY'];
 var _streakAt = -1e9;      /* 上一次播报时刻：局结束时用它判断"大字还没播完，别清" */
@@ -1948,9 +1947,8 @@ function isLocalTankId(id){
 /* 记一次击杀，返回这一杀的连杀级数（1 = 断过，从 1 重新算） */
 function streakBump(t){
   if(!t) return 0;
-  var now = performance.now();
-  t.streak = (now - (t.streakAt || -1e9) <= STREAK_WIN) ? ((t.streak || 0) + 1) : 1;
-  t.streakAt = now;
+  t.streak = (t.streak || 0) + 1;         /* 每打死一辆就是下一级，不看间隔 */
+  t.streakAt = performance.now();
   if(t.streak >= 1) streakShow(t, t.streak);
   return t.streak;
 }
@@ -7670,7 +7668,7 @@ document.getElementById('flipBtn').addEventListener('click', function(e){
 });
 
 /* ---------- 个人设置（只影响自己） ---------- */
-/* 震屏默认给 0.45：命中/挨打/击杀都靠它加重量感（v1226l 前是 0 = 完全关，反馈全靠眼睛）。
+/* 震屏默认给 0.45：命中/挨打/击杀都靠它加重量感（v1226m 前是 0 = 完全关，反馈全靠眼睛）。
    老存档里玩家自己设过就照旧用他的值；设置面板里仍可拉到 0 关掉。 */
 var US = { sens:1, shake: 0.45, assist:1 };
 function loadUser(){
