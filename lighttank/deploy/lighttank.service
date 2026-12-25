@@ -1,0 +1,35 @@
+[Unit]
+Description=LightTank arcade game server (games.okppt.cc/arcade/lighttank)
+Documentation=file:/opt/app/games/lighttank/DEPLOY.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=okppt
+Group=okppt
+WorkingDirectory=/opt/app/games/lighttank
+
+# --http 只跑明文 HTTP；TLS 由外层的 nginx 终结（不要再让 server.py 起 8889 自签 https）
+# 只监听回环地址：公网流量必须经过 nginx，别把 8888 直接暴露出去
+ExecStart=/usr/bin/python3 /opt/app/games/lighttank/server.py --host 127.0.0.1 --port 8888 --http
+
+Restart=always
+RestartSec=2
+# 反复崩溃（例如端口被占、目录权限不对）时别无限重试，交给 systemd 限速
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+StandardOutput=append:/opt/app/games/lighttank/logs/server.log
+StandardError=append:/opt/app/games/lighttank/logs/server.err.log
+
+# ---- 基础加固 ----
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/app/games/lighttank
+LimitNOFILE=8192
+
+[Install]
+WantedBy=multi-user.target

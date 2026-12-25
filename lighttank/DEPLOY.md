@@ -1,0 +1,392 @@
+# 光影坦克 · 部署与运维手册
+
+| 项目 | 值 |
+|---|---|
+| 版本 | **v1.0.0** |
+| 访问地址 | `https://games.okppt.cc/arcade/lighttank/` |
+| 服务器系统 | Ubuntu 26.04 LTS |
+| 运行用户 | `okppt` |
+| 安装目录 | `/opt/app/games/lighttank` |
+| 应用端口 | `127.0.0.1:8888`（**只监听回环，禁止公网直连**） |
+| 反向代理 | nginx（TLS 在此终结） |
+| 数据文件 | `/opt/app/games/lighttank/tank.db`（SQLite，WAL 模式） |
+| 运行时依赖 | Python 3 标准库 + nginx + openssl，**无第三方 Python 包** |
+
+---
+
+## 一、整体结构
+
+```
+浏览器 ──https──▶ nginx (443, games.okppt.cc)
+                    ├─ /arcade/lighttank/            → 静态 index.html（整个游戏就这一个文件）
+                    ├─ /arcade/lighttank/ws          → 反代 127.0.0.1:8888/ws   （WebSocket 房间中继）
+                    └─ /arcade/lighttank/api/*       → 反代 127.0.0.1:8888/api/*（房间心跳 / 战绩）
+                                                        │
+                                          server.py (8888, 用户 okppt)
+                                                        └─ tank.db
+```
+
+三个要点，后面所有配置都围绕它们：
+
+1. **游戏本体只有一个自包含的 `index.html`**（HTML/CSS/JS/音效全部内联），没有外部 js/css/字体资源，所以静态服务只需要放行这一个文件。
+2. **前端会自动按“当前页面路径”拼接口地址**：页面在 `/arcade/lighttank/` 下，请求的就是
+   `/arcade/lighttank/ws` 和 `/arcade/lighttank/api/ping`。nginx 只要把这两个前缀转给 server.py，代码不用改。
+3. **server.py 挂了游戏也能玩**：前端发现连不上本地 WS / API，会自动退回公共 MQTT 大厅（延迟高一些，但功能齐全）。所以它属于“体验增强件”，不是硬依赖——出故障时页面不会白屏。
+
+---
+
+## 二、前置准备（一次性）
+
+### 1. 装依赖
+
+```bash
+sudo apt update
+sudo apt install -y python3 nginx openssl sqlite3 curl
+python3 --version        # Ubuntu 26.04 自带 3.13+，够用
+```
+
+### 2. 建运行用户
+
+```bash
+# 已有 okppt 用户就跳过
+id okppt || sudo useradd --system --create-home --shell /usr/sbin/nologin okppt
+```
+
+> 用 `--system` 建的是系统账号，不能登录。如果 `okppt` 已经是你的普通运维账号，直接用它，但注意**别给它 sudo 之外的多余权限**。
+
+### 3. 建目录
+
+```bash
+sudo mkdir -p /opt/app/games/lighttank/logs
+sudo chown -R okppt:okppt /opt/app/games/lighttank
+sudo chmod 750 /opt/app/games/lighttank
+```
+
+---
+
+## 三、安装应用
+
+把发布包解开到安装目录：
+
+```bash
+# 方式 A：用打好的包
+sudo -u okppt tar -xzf lighttank-v1.0.0.tar.gz -C /tmp
+sudo -u okppt cp -a /tmp/lighttank/. /opt/app/games/lighttank/
+
+# 方式 B：直接上传两个文件
+#   index.html、server.py  →  /opt/app/games/lighttank/
+sudo -u okppt install -m 640 index.html /opt/app/games/lighttank/index.html
+sudo -u okppt install -m 640 server.py  /opt/app/games/lighttank/server.py
+```
+
+**装完先手工跑一次**，确认权限和依赖没问题再上 systemd：
+
+```bash
+sudo -u okppt bash -c 'cd /opt/app/games/lighttank && python3 server.py --host 127.0.0.1 --port 8888 --http'
+```
+
+另开一个终端验证：
+
+```bash
+curl -s http://127.0.0.1:8888/api/ping
+# 期望：{"ok": 1, "ts": 1766xxxxxx}
+```
+
+看到 `ok:1` 就 `Ctrl+C` 停掉，交给 systemd 托管。
+
+> 第一次运行会在安装目录生成 `tank.db`（含 `-wal`/`-shm` 两个旁文件），属主必须是 `okppt`，否则后面写入会报 `unable to open database file`。
+
+---
+
+## 四、systemd 服务
+
+```bash
+sudo cp /opt/app/games/lighttank/deploy/lighttank.service /etc/systemd/system/lighttank.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now lighttank
+sudo systemctl status lighttank --no-pager
+```
+
+unit 文件已经在 `/opt/app/games/lighttank/deploy/lighttank.service`，关键几行：
+
+| 配置 | 作用 |
+|---|---|
+| `--host 127.0.0.1 --port 8888 --http` | 只监听回环、只跑明文 HTTP（TLS 交给 nginx）；不加 `--http` 会额外起一个 8889 自签 HTTPS，公网部署没必要 |
+| `ReadWritePaths=/opt/app/games/lighttank` | 配合 `ProtectSystem=strict`，只允许写安装目录（tank.db、logs） |
+| `Restart=always` + `StartLimitBurst=5` | 崩了自动拉起；60 秒内崩 5 次就不再重试（避免端口被占时刷屏） |
+| `StandardOutput=append:.../logs/server.log` | 日志落到文件，方便轮转和排查 |
+
+常用命令：
+
+```bash
+sudo systemctl start   lighttank
+sudo systemctl stop    lighttank
+sudo systemctl restart lighttank
+sudo systemctl status  lighttank --no-pager -l
+journalctl -u lighttank -n 100 --no-pager
+tail -f /opt/app/games/lighttank/logs/server.log
+```
+
+---
+
+## 五、nginx 反向代理
+
+### 1. 放片段
+
+```bash
+sudo cp /opt/app/games/lighttank/deploy/lighttank-nginx.conf /etc/nginx/snippets/lighttank.conf
+```
+
+### 2. 在 games.okppt.cc 的 server 块里 include
+
+```nginx
+server {
+    listen 443 ssl http2;
+    server_name games.okppt.cc;
+
+    ssl_certificate     /etc/letsencrypt/live/games.okppt.cc/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/games.okppt.cc/privkey.pem;
+
+    # ↓ 加这一行（放在其他 location 之外、server 块之内）
+    include /etc/nginx/snippets/lighttank.conf;
+
+    # …你原有的其他 location…
+}
+```
+
+片段里做了 5 件事，逐条说明**为什么**：
+
+| location | 作用 | 不写会怎样 |
+|---|---|---|
+| `= /arcade/lighttank` | 301 到带斜杠的地址 | 页面里 api 走的是相对路径，少个斜杠就会请求到 `/arcade/api/...` → 404 |
+| `= /arcade/lighttank/` → `index.html` | 目录访问落到游戏页 | 目录 403 / 自动索引 |
+| `= /arcade/lighttank/index.html` | `alias` 到真实文件 | 404 |
+| `= /arcade/lighttank/ws` | 反代到 `8888/ws`，带 `Upgrade`/`Connection` 头、超时 3600s | 握手失败 → 前端退回 MQTT，房主权威同步延迟明显变高 |
+| `/arcade/lighttank/api/` | 反代到 `8888/api/` | 房间心跳/战绩上报不到服务器，`/api/rooms` 永远空 |
+| `/arcade/lighttank/` | 其余子路径 `return 404` | **`server.py` 源码和 `tank.db` 会被直接下载**（严重信息泄露） |
+
+### 3. 校验并生效
+
+```bash
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+> `nginx -t` 报 `duplicate location` 说明你原来的 server 块里已经有 `/arcade/` 相关规则，需要合并，别硬套。
+
+---
+
+## 六、HTTPS 证书
+
+域名 `games.okppt.cc` 若已有证书，跳过本节，只确认 `nginx -t` 通过即可。
+
+需要新签：
+
+```bash
+sudo apt install -y certbot python3-certbot-nginx
+sudo certbot --nginx -d games.okppt.cc
+sudo systemctl list-timers | grep certbot     # 确认自动续期定时器在
+sudo certbot renew --dry-run                   # 演练续期
+```
+
+> 强制 HTTPS 的 80→443 跳转建议放在**整个站点级别**（`server { listen 80; return 301 https://$host$request_uri; }`），不要写在 lighttank 片段里，避免和其他应用的跳转规则打架。
+
+---
+
+## 七、验收清单（部署完逐条执行）
+
+```bash
+# 1. 服务活着
+systemctl is-active lighttank                     # → active
+
+# 2. 本机接口通
+curl -s http://127.0.0.1:8888/api/ping            # → {"ok":1,...}
+
+# 3. 走 nginx 的页面（要 200，且 Content-Type 是 text/html）
+curl -sI https://games.okppt.cc/arcade/lighttank/ | head -3
+
+# 4. 少斜杠会 301
+curl -sI https://games.okppt.cc/arcade/lighttank | head -3
+
+# 5. API 走通
+curl -s https://games.okppt.cc/arcade/lighttank/api/ping
+curl -s https://games.okppt.cc/arcade/lighttank/api/leaderboard | head -c 200
+
+# 6. 源码和数据库不可下载（必须 404）
+curl -s -o /dev/null -w "%{http_code}\n" https://games.okppt.cc/arcade/lighttank/server.py
+curl -s -o /dev/null -w "%{http_code}\n" https://games.okppt.cc/arcade/lighttank/tank.db
+
+# 7. WebSocket 握手（必须返回 101）
+curl -i -s -N \
+  -H "Connection: Upgrade" -H "Upgrade: websocket" \
+  -H "Sec-WebSocket-Version: 13" \
+  -H "Sec-WebSocket-Key: $(openssl rand -base64 16)" \
+  https://games.okppt.cc/arcade/lighttank/ws | head -5
+```
+
+浏览器侧再验一次（这一条 curl 验证不了）：
+
+1. 手机/电脑打开 `https://games.okppt.cc/arcade/lighttank/`
+2. 进「在线房间」页，底部应显示 **本地服务器：已连接**
+3. 两台设备各建一间房 → 能看到对方的房间和人数
+4. 打一局，确认客端画面与房主一致、连杀大字和音效在客端也能出现
+
+> 第 2 步若显示未连接，说明 `/api/ping` 没走通；此时游戏仍可玩（走 MQTT），但应作为故障处理，见第九节。
+
+---
+
+## 八、日常运维
+
+### 1. 日志
+
+| 位置 | 内容 |
+|---|---|
+| `/opt/app/games/lighttank/logs/server.log` | 启动横幅、每 5 秒一行的 WS 中继汇总（连接数、转发帧数） |
+| `/opt/app/games/lighttank/logs/server.err.log` | 异常栈 |
+| `journalctl -u lighttank` | systemd 侧的启停、崩溃记录 |
+| `/var/log/nginx/access.log` | 访问日志（含 `/arcade/lighttank/`） |
+| `/var/log/nginx/error.log` | 反代错误（502/504 会在这里） |
+
+日志不会自动切割，建议加 logrotate：
+
+```bash
+sudo tee /etc/logrotate.d/lighttank >/dev/null <<'EOF'
+/opt/app/games/lighttank/logs/*.log {
+    daily
+    rotate 14
+    compress
+    delaycompress
+    missingok
+    notifempty
+    copytruncate
+    su okppt okppt
+}
+EOF
+```
+
+### 2. 备份（唯一有状态的东西就是 tank.db）
+
+```bash
+# 正确做法：用 sqlite3 的在线备份，别直接 cp（WAL 模式下会拷到不一致的快照）
+sudo -u okppt sqlite3 /opt/app/games/lighttank/tank.db \
+  ".backup '/opt/app/games/lighttank/backup/tank-$(date +%F).db'"
+```
+
+每日定时（`sudo crontab -u okppt -e`）：
+
+```cron
+# 每天 03:20 备份数据库，保留 14 天
+20 3 * * * mkdir -p /opt/app/games/lighttank/backup && sqlite3 /opt/app/games/lighttank/tank.db ".backup '/opt/app/games/lighttank/backup/tank-$(date +\%F).db'" && find /opt/app/games/lighttank/backup -name 'tank-*.db' -mtime +14 -delete
+```
+
+> 这个库里存的是**房间心跳和对局战绩**，删了不影响开新局，但历史排行会丢。按需决定是否异地备份。
+
+### 3. 升级前端（最常见操作，只换 index.html）
+
+```bash
+cd /opt/app/games/lighttank
+sudo -u okppt cp index.html index.html.bak.$(date +%Y%m%d%H%M)
+
+# 上传新文件后原子替换：mv 是原子的，避免用户正在加载时读到半个文件
+sudo -u okppt install -m 640 /tmp/new-index.html ./index.html.new
+sudo -u okppt mv -f ./index.html.new ./index.html
+
+# 不用重启服务，刷新页面即可生效
+curl -sI https://games.okppt.cc/arcade/lighttank/ | head -1
+```
+
+### 4. 升级后端（换了 server.py）
+
+```bash
+sudo -u okppt install -m 640 /tmp/new-server.py /opt/app/games/lighttank/server.py
+sudo systemctl restart lighttank
+sleep 1 && curl -s http://127.0.0.1:8888/api/ping
+```
+
+> 重启会断掉所有正在进行的 WS 连接。前端有重连逻辑（5 秒退避），但正在进行的那一局会掉到 MQTT 上或需要重进房间。**尽量在没人玩的时段做**。
+
+### 5. 回滚
+
+```bash
+# 前端
+sudo -u okppt mv -f index.html.bak.202601010930 index.html
+
+# 后端：从 git 取上一个 tag
+cd /opt/app/games/lighttank && sudo -u okppt git checkout v0.9.0 -- server.py
+sudo systemctl restart lighttank
+```
+
+### 6. 常用巡检命令
+
+```bash
+systemctl is-active lighttank
+ss -lntp | grep 8888                      # 应只有 127.0.0.1:8888
+curl -s -o /dev/null -w "%{http_code} %{time_total}s\n" https://games.okppt.cc/arcade/lighttank/
+sudo -u okppt sqlite3 /opt/app/games/lighttank/tank.db "select count(*) from rooms; select count(*) from matches;"
+du -sh /opt/app/games/lighttank/tank.db*
+```
+
+---
+
+## 九、故障排查
+
+| 现象 | 先查什么 | 常见原因 / 处理 |
+|---|---|---|
+| 页面 404 | `curl -sI .../arcade/lighttank/` | 片段没 include；或 server 块里已有 `/arcade/` 冲突规则；`nginx -t` 看有没有 duplicate location |
+| 页面 200 但一片空白 | 浏览器控制台 | 多半是 `index.html` 传坏（大小应为 1.0 MB 左右）或 `charset` 没设成 utf-8 |
+| 页面能开，但一直显示「本地服务器：未连接」 | `curl .../arcade/lighttank/api/ping` | api location 没配 / `proxy_pass` 少了结尾斜杠（`/api` 与 `/api/` 差别很大）；或 server.py 没起 |
+| 502 Bad Gateway | `systemctl status lighttank`、`ss -lntp \| grep 8888` | 服务没起 / 端口被占 / `ReadWritePaths` 权限不对导致启动即崩（看 `logs/server.err.log`） |
+| WS 握手不是 101 | 上面第 7 条验收命令 | 少了 `Upgrade`/`Connection` 头；或上游是 https 而 proxy_pass 写了 http（反之亦然）；或中间还有一层 CDN 没开 WS |
+| 联机很卡、双方不同步 | 房间页底部是否「已连接」 | WS 没通，退回公共 MQTT 了（公网 broker 排队，往返几百毫秒）。修通 WS 即恢复 |
+| 手机玩一会儿黑屏 | 访问协议 | 必须 https（`https://games.okppt.cc/...`）。http 下浏览器拒绝 Wake Lock |
+| 客端看不到连杀大字/音效 | 是否同一版本 | v1226p 起才修好客端连杀；确认两端都刷新到 v1.0.0（页面左下角有版本号） |
+| `unable to open database file` | `ls -l tank.db*` | 属主不是 okppt；或 `ProtectSystem=strict` 但 `ReadWritePaths` 没包含安装目录 |
+| `Address already in use` | `ss -lntp \| grep 8888` | 手工跑的那次还没退，或旧进程残留：`pkill -f 'server.py --host 127.0.0.1'` |
+
+---
+
+## 十、监控建议
+
+沿用你现有「每小时探测 + 每日汇总」的习惯，可以直接复用同一套探针脚本改 URL：
+
+```bash
+# 每小时跑一次；两个判据都是 200 且响应体非空才算正常
+curl -s -o /dev/null -w "%{http_code} " https://games.okppt.cc/arcade/lighttank/
+curl -s https://games.okppt.cc/arcade/lighttank/api/ping
+```
+
+建议纳入监控的三个点：
+
+1. **页面 200** —— 反代和静态都正常；
+2. **`/api/ping` 返回 `ok:1`** —— server.py 活着、数据库能连；
+3. **WS 握手 101** —— 这条最容易悄悄坏掉（前端会静默降级到 MQTT，用户只觉得“有点卡”，不会报错）。
+
+数据库增长很慢（一局一行），无需特别关注；真要设阈值，`tank.db` 超过 200 MB 时清理三年前的 `matches` 即可。
+
+---
+
+## 十一、安全清单
+
+- [ ] `server.py` 只监听 `127.0.0.1`，公网无法直连 8888
+- [ ] `/arcade/lighttank/server.py`、`/tank.db` 实测返回 **404**（第七节第 6 条）
+- [ ] `tank.db` 权限 `640`，属主 `okppt:okppt`
+- [ ] 全站 https，证书自动续期已演练
+- [ ] systemd 已开 `NoNewPrivileges` / `ProtectSystem=strict` / `ProtectHome`
+- [ ] 日志已配置轮转
+- [ ] 数据库每日备份
+
+---
+
+## 十二、版本与变更
+
+| 版本 | 内容 |
+|---|---|
+| **v1.0.0** | 首个发布版：单机/联机对战、8+1 张地图（含补给站）、局内补给（修理/弹药/护盾/增速）、1–9 杀专属音效与连杀播报、命中反馈、房主权威快照同步、WS 中继 + MQTT 兜底、房间与战绩落库 |
+| — | 更早的迭代记录见仓库 `git log`（`v1226a` ~ `v1226p`） |
+
+部署相关的三个文件都放在 `deploy/` 下，跟着版本一起走：
+
+```
+deploy/lighttank.service        # systemd unit
+deploy/lighttank-nginx.conf     # nginx 片段
+DEPLOY.md                       # 本文档
+```

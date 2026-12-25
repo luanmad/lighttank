@@ -724,7 +724,7 @@
 <div id="aimKnob"></div>
 <div id="fireHint">按住开火</div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc · v1226p</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.0</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -4077,8 +4077,16 @@ function mqOpenSlot(idx, gen, tries){
    （http://192.168.x.x:8888 这种），那条路就在同一个 WiFi 里，延迟个位数毫秒。
    ========================================================= */
 var WSC = { ws:null, ok:false, room:'', lastTry:0, sent:0, got:0 };
+/* 页面可能挂在子路径下（例如 https://games.okppt.cc/arcade/lighttank/）：
+   WS 地址要跟着同一个前缀走，否则反代还得额外占用站点根路径 /ws，很容易和同域其他应用撞车。
+   根路径部署（/ 或 /index.html）算出来仍然是 /ws，和以前完全一致。 */
+function wsBasePath(){
+  var p = location.pathname || '/';
+  if(p.charAt(p.length - 1) !== '/') p = p.replace(/\/[^\/]*$/, '/');   // 去掉末尾文件名
+  return p.replace(/\/$/, '');                                          // 去掉结尾斜杠，得到 '' 或 '/arcade/lighttank'
+}
 function wsUrl(){
-  return ((location.protocol === 'https:') ? 'wss:' : 'ws:') + '//' + location.host + '/ws';
+  return ((location.protocol === 'https:') ? 'wss:' : 'ws:') + '//' + location.host + wsBasePath() + '/ws';
 }
 function wsConnect(cb){
   if(WSC.ws && (WSC.ws.readyState === 0 || WSC.ws.readyState === 1)){ if(cb) cb(WSC.ok); return; }
