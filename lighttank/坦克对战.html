@@ -359,12 +359,19 @@
   #timeCustomRow span{font-size:11px;color:#8fb0c8;}
   #result .rauto{font-size:10.5px;color:#8fb0c8;margin-top:-2px;letter-spacing:.3px;}
   /* 局间提示：总时长还没打完时，只飘一行字，不给任何按钮 */
-  /* 局间提示：总时长还没打完时，只飘一行字，不给任何按钮（图2样式：跟随舞台旋转） */
-  #rtip{position:fixed;left:50%;top:44px;transform:translateX(-50%);
-    padding:6px 14px;border-radius:999px;background:rgba(9,16,24,.82);
+  /* 局间提示：贴屏幕左上角，可折行，绝不压右侧击杀播报 */
+  #rtip{position:fixed;left:10px;top:100px;transform:none;
+    max-width:min(52vw,330px);padding:7px 12px;border-radius:12px;
+    background:rgba(9,16,24,.86);
     border:1px solid rgba(120,180,220,.26);color:#cfe6f6;font-size:12px;
-    letter-spacing:.4px;pointer-events:none;z-index:40;white-space:nowrap;
+    line-height:1.55;letter-spacing:.3px;pointer-events:none;z-index:60;
+    text-align:left;white-space:normal;word-break:break-word;
     box-shadow:0 6px 18px rgba(0,0,0,.4);}
+  @media (max-width:430px){
+    /* 竖屏时右侧是击杀播报（#killfeed 宽 212px 贴右 4px），提示条必须收在它左边 */
+    #rtip{left:6px;top:40px;max-width:calc(100vw - 224px);padding:6px 10px;
+      font-size:11px;line-height:1.45;}
+  }
   #rtip .rt2{opacity:.68;}
   #rtip.hide{display:none;}
   #rtip.win{color:#8ef7bf;border-color:rgba(90,240,160,.55);box-shadow:0 6px 18px rgba(0,0,0,.4),0 0 14px rgba(70,230,150,.18);}
@@ -631,6 +638,7 @@
 <!-- 内置横屏：网页自己旋转画面，不需要系统允许转屏 -->
 
 <div id="panel">
+  <div class="panel-foot"><div id="btnQuitGame" class="danger">退出游戏</div></div>
   <h3>房间规则 · 全场统一</h3>
   <div class="pnote" id="ruleLockNote" style="display:none">联机中：规则由房主设定并实时同步，你这边只能查看（想改让房主改）</div>
   <div class="ctl"><label>移动速度 <output id="oSpeed"></output></label><input id="sSpeed" type="range" min="2" max="7" step="0.1"></div>
@@ -654,7 +662,6 @@
   <div class="ctl"><label>音效状态 <output id="oAudio">待启用</output></label><div class="tgg pv" id="btnSfxTest">试听</div></div>
   <div class="pnote">上面这些是规则，房主改完全场生效；下面只影响你自己的手感</div>
   <div class="panel-foot"><div id="btnReset">规则恢复默认</div><div id="btnClose">收起</div></div>
-  <div class="panel-foot"><div id="btnQuitGame" class="danger">退出游戏</div></div>
 </div>
 
 <div id="stickBase"></div>
@@ -663,7 +670,7 @@
 <div id="aimKnob"></div>
 <div id="fireHint">按住开火</div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc · v1226a</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc · v1226b</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -697,9 +704,9 @@
   <div class="btn ghost" id="btnQuit">回主菜单</div>
 </div>
 
-<div id="rtip" class="hide"></div>
 
 </div><!-- /#stage -->
+<div id="rtip" class="hide"></div>
 
 <!-- ===== 界面层：菜单 / 大厅 / 联机房 / 扫码 =====
      这些不放进 #stage：stage 在手机竖屏时会被整体旋转成横屏，
@@ -5966,9 +5973,7 @@ function hidePhysHint(){
 }
 
 function applyStage(){
-  /* 局间提示条恢复成跟随 #stage 一起旋转（图2样式），不再往 body 上搬。 */
-  var _rt = document.getElementById('rtip');
-  if(_rt && _rt.parentNode !== stage) stage.appendChild(_rt);
+  /* 局间提示条固定在屏幕左上角（不跟舞台旋转、不压右侧击杀播报）。 */
   if(!rot){
     stage.style.width = LW + 'px';
     stage.style.height = LH + 'px';
