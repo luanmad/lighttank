@@ -359,19 +359,19 @@
   #timeCustomRow span{font-size:11px;color:#8fb0c8;}
   #result .rauto{font-size:10.5px;color:#8fb0c8;margin-top:-2px;letter-spacing:.3px;}
   /* 局间提示：总时长还没打完时，只飘一行字，不给任何按钮 */
-  /* 局间提示：贴屏幕左上角，可折行，绝不压右侧击杀播报 */
+  /* 局间提示：贴屏幕左侧，多行结构；竖屏旋转舞台时整体跟着转 90°，与其它 HUD 同方向 */
   #rtip{position:fixed;left:10px;top:100px;transform:none;
-    max-width:min(52vw,330px);padding:7px 12px;border-radius:12px;
-    background:rgba(9,16,24,.86);
+    max-width:340px;padding:8px 13px;border-radius:12px;
+    background:rgba(9,16,24,.88);
     border:1px solid rgba(120,180,220,.26);color:#cfe6f6;font-size:12px;
-    line-height:1.55;letter-spacing:.3px;pointer-events:none;z-index:60;
+    line-height:1.62;letter-spacing:.3px;pointer-events:none;z-index:60;
     text-align:left;white-space:normal;word-break:break-word;
     box-shadow:0 6px 18px rgba(0,0,0,.4);}
-  @media (max-width:430px){
-    /* 竖屏时右侧是击杀播报（#killfeed 宽 212px 贴右 4px），提示条必须收在它左边 */
-    #rtip{left:6px;top:40px;max-width:calc(100vw - 224px);padding:6px 10px;
-      font-size:11px;line-height:1.45;}
-  }
+  #rtip.rot{left:6px;top:40px;font-size:11.5px;line-height:1.55;
+    max-width:min(62vh,340px);transform-origin:left top;}
+  #rtip .mvp{color:#ffd76a;font-weight:800;font-style:normal;letter-spacing:.5px;}
+  #rtip .rln{display:block;}
+  @media (max-width:430px){ #rtip{padding:7px 11px;} }
   #rtip .rt2{opacity:.68;}
   #rtip.hide{display:none;}
   #rtip.win{color:#8ef7bf;border-color:rgba(90,240,160,.55);box-shadow:0 6px 18px rgba(0,0,0,.4),0 0 14px rgba(70,230,150,.18);}
@@ -670,7 +670,7 @@
 <div id="aimKnob"></div>
 <div id="fireHint">按住开火</div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc · v1226b</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc · v1226c</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -2216,26 +2216,40 @@ function winsHtml(){
 }
 
 function roundTipText(){
-  // 本局结果 + 当前战绩，一行讲完
+  /* 固定四行结构：
+       第 N 局 · 结果 · 已打 N 局
+       胜局 蓝x : 红y
+       你本局击倒 k 辆 (MVP)
+       倒计时（由调用方追加第三行之后的最后一行）
+     行与行用 .rln 块级 span，窄屏也不会把一行拆得乱七八糟。 */
   var n = roundTipNo;
-  if(SPECT.on) return '第 ' + n + ' 局结束 · 你还在排队，这一局完就轮到你上场';
-  var s = '第 ' + n + ' 局 · ';
-  var t = G.winner, myTeam = 0, mi;
-  for(mi=0; mi<G.tanks.length; mi++) if(G.tanks[mi].isLocal) myTeam = G.tanks[mi].team;
-  if(gameMode === 'team'){
-    s += (G.teamWin === -1) ? '双方同归于尽'
-       : (G.teamWin === myTeam) ? '你的队伍获胜' : '你的队伍输了';
-    /* 每组「标签 + 比分」包成不可拆的块：窄屏折行时不会出现"胜局"孤零零掉在行尾 */
-    s += ' · <span class="kp">已打 ' + n + ' 局</span>'
-       + ' · <span class="kp">胜局 ' + winsHtml() + '</span>'
-       + ' · <span class="kp">累计击倒 ' + teamKillsHtml(SESSION.teamKills) + '</span>';
-  } else {
-    s += t ? (t.isLocal ? '你赢了' : (t.name + ' 获胜')) : '同归于尽';
-    var me = null;
-    for(mi=0; mi<G.tanks.length; mi++) if(G.tanks[mi].isLocal) me = G.tanks[mi];
-    if(me) s += ' · 已打 ' + n + ' 局 · 胜局 ' + SESSION.wins[0] + ' : ' + SESSION.wins[1] + ' · 你本局击倒 ' + (me.kills || 0) + ' 个';
+  if(SPECT.on) return '<span class="rln">第 ' + n + ' 局结束</span><span class="rln">你还在排队，这一局完就轮到你上场</span>';
+  var t = G.winner, myTeam = 0, mi, me = null;
+  for(mi=0; mi<G.tanks.length; mi++){
+    if(G.tanks[mi].isLocal){ me = G.tanks[mi]; myTeam = me.team; }
   }
-  return s;
+  var l1 = '第 ' + n + ' 局 · ';
+  var l2;
+  if(gameMode === 'team'){
+    l1 += (G.teamWin === -1) ? '双方同归于尽'
+        : (G.teamWin === myTeam) ? '你的队伍获胜' : '你的队伍输了';
+    l1 += ' · 已打 ' + n + ' 局';
+    l2 = '胜局 ' + winsHtml();
+  } else {
+    l1 += t ? (t.isLocal ? '你赢了' : (t.name + ' 获胜')) : '同归于尽';
+    l1 += ' · 已打 ' + n + ' 局';
+    l2 = '胜局 ' + SESSION.wins[0] + ' : ' + SESSION.wins[1];
+  }
+  var l3 = '';
+  if(me){
+    var mk = (me.kills || 0), best = 0, mj;
+    for(mj=0; mj<G.tanks.length; mj++) if((G.tanks[mj].kills || 0) > best) best = G.tanks[mj].kills || 0;
+    var mvp = (mk > 0 && mk >= best);
+    l3 = '你本局击倒 ' + mk + ' 辆' + (mvp ? ' <b class="mvp">(MVP)</b>' : '');
+  }
+  return '<span class="rln">' + l1 + '</span>'
+       + '<span class="rln">' + l2 + '</span>'
+       + (l3 ? '<span class="rln">' + l3 + '</span>' : '');
 }
 
 /* 一局结束时到底弹什么 */
@@ -2247,7 +2261,7 @@ function roundEndUI(){
   sessionAddRound();
   hide('result');
   roundTip(roundTipText() + ((mode === 'net' && NET.role === 'guest')
-    ? ' <span>· 等房主开下一局</span>' : ''), roundOutcome());
+    ? '<span class="rln rt2">等房主开下一局</span>' : ''), roundOutcome());
 }
 
 function scheduleAutoNext(){
@@ -2303,7 +2317,7 @@ function autoNextTick(){
     return;
   }
   if(!G || G.timeUp) return;
-  roundTip(roundTipText() + ' <span class="rt2 kp">· ' + Math.ceil(left/1000) + ' 秒后自动开下一局</span>', roundOutcome());
+  roundTip(roundTipText() + '<span class="rln rt2">' + Math.ceil(left/1000) + ' 秒后自动开下一局</span>', roundOutcome());
 }
 
 /* ---- 总游玩时长（不是单局）：一张地图反复打，累计玩满 N 分钟才结算 ---- */
@@ -5408,7 +5422,7 @@ function applySnapshot(o){
     running = false;
     if(!G.timeUp && NET.role === 'guest'){
       roundTipNo = (typeof o.rd === 'number' ? o.rd : SESSION.rounds + 1);
-      roundTip(roundTipText() + ' <span>· 等房主开下一局</span>', roundOutcome());
+      roundTip(roundTipText() + '<span class="rln rt2">等房主开下一局</span>', roundOutcome());
     }
     setTimeout(roundEndUI, 400);
   }
@@ -5973,7 +5987,14 @@ function hidePhysHint(){
 }
 
 function applyStage(){
-  /* 局间提示条固定在屏幕左上角（不跟舞台旋转、不压右侧击杀播报）。 */
+  /* 局间提示条：横屏正常方向贴左上；竖屏（舞台旋转）时必须整体转同样角度，
+     否则其他 HUD 都侧着、只有它是正的，看起来"文字方向错了"。 */
+  var _rt = document.getElementById('rtip');
+  if(_rt){
+    _rt.classList.toggle('rot', !!rot);
+    _rt.style.transformOrigin = rot ? 'left top' : '';
+    _rt.style.transform = rot ? (rotFlip ? 'rotate(-90deg) translateX(-100%)' : 'rotate(90deg) translateY(-100%)') : '';
+  }
   if(!rot){
     stage.style.width = LW + 'px';
     stage.style.height = LH + 'px';
