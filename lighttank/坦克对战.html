@@ -575,20 +575,28 @@
   #physHint.show{opacity:1;}
 
 /* ---- 连杀播报（舞台内，跟随旋转，永远是画面的正中偏上） ---- */
-#streakTip{position:absolute;left:50%;top:24%;transform:translate(-50%,-50%) scale(.7);
+#streakTip{position:absolute;left:50%;top:26%;transform:translate(-50%,-50%) scale(.7);
   pointer-events:none;text-align:center;opacity:0;z-index:7;white-space:nowrap;
-  font-size:30px;font-weight:900;letter-spacing:5px;color:#fff3cf;
-  text-shadow:0 0 22px rgba(255,180,60,.85),0 2px 0 rgba(0,0,0,.55);}
-#streakTip.on{animation:streakPop .95s cubic-bezier(.2,.9,.3,1) forwards;}
-#streakTip b{display:block;font-size:12px;font-weight:800;letter-spacing:3px;color:#ffd479;
-  opacity:.9;margin-top:3px;text-shadow:0 0 10px rgba(255,150,40,.8);}
-#streakTip.hot{color:#fff;text-shadow:0 0 26px rgba(255,120,40,1),0 0 46px rgba(255,90,30,.7),0 2px 0 rgba(0,0,0,.6);}
+  font-size:46px;font-weight:900;letter-spacing:8px;color:#fff3cf;
+  text-shadow:0 0 26px rgba(255,180,60,.95),0 0 60px rgba(255,140,40,.55),0 3px 0 rgba(0,0,0,.6);}
+/* 背后一圈金色光斑：字号一放大，光斑就是"画面被点亮"的主要来源 */
+#streakTip::before{content:'';position:absolute;left:50%;top:50%;width:3.1em;height:2.1em;
+  transform:translate(-50%,-50%);border-radius:50%;z-index:-1;
+  background:radial-gradient(closest-side,rgba(255,196,98,.42),rgba(255,150,40,.16) 56%,rgba(255,120,30,0) 80%);
+  filter:blur(3px);}
+#streakTip.on{animation:streakPop 1.5s cubic-bezier(.2,.9,.3,1) forwards;}
+#streakTip b{display:block;font-size:19px;font-weight:800;letter-spacing:5px;color:#ffd479;
+  opacity:.95;margin-top:4px;text-shadow:0 0 14px rgba(255,150,40,.9);}
+#streakTip.hot{color:#fff;
+  text-shadow:0 0 30px rgba(255,120,40,1),0 0 70px rgba(255,90,30,.85),0 3px 0 rgba(0,0,0,.65);}
+#streakTip.hot::before{
+  background:radial-gradient(closest-side,rgba(255,120,50,.55),rgba(255,70,20,.22) 56%,rgba(255,60,10,0) 80%);}
 @keyframes streakPop{
-  0%{opacity:0;transform:translate(-50%,-50%) scale(.6) rotate(-3deg);}
-  16%{opacity:1;transform:translate(-50%,-50%) scale(1.12) rotate(0deg);}
-  30%{transform:translate(-50%,-50%) scale(1);}
-  72%{opacity:1;transform:translate(-50%,-50%) scale(1);}
-  100%{opacity:0;transform:translate(-50%,-72%) scale(.96);}
+  0%{opacity:0;transform:translate(-50%,-50%) scale(.55) rotate(-4deg);}
+  10%{opacity:1;transform:translate(-50%,-50%) scale(1.18) rotate(0deg);}
+  24%{transform:translate(-50%,-50%) scale(1);}
+  80%{opacity:1;transform:translate(-50%,-50%) scale(1);}
+  100%{opacity:0;transform:translate(-50%,-74%) scale(.94);}
 }
 /* ---- 命中/击杀时画面边缘闪光（打中别人=暖金，击杀=白） ---- */
 #fxEdge{position:absolute;inset:0;pointer-events:none;z-index:6;opacity:0;
@@ -705,7 +713,7 @@
 <div id="aimKnob"></div>
 <div id="fireHint">按住开火</div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc · v1226i</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc · v1226j</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -1199,7 +1207,17 @@ function newRound(){
      （甚至是上局打出来的洞），坦克却按新图出生，看着就是"人出来了墙没好"。 */
   mapVer++;
   try{
-    var _st = document.getElementById('streakTip'); if(_st){ _st.className = ''; _st.innerHTML = ''; }
+    /* 连杀大字：上一局最后一杀常和"本局结束"同一时刻发生，原来这里立刻清空 →
+       最多只看到零点几秒，真机上就变成"游戏结束时连杀效果没出现"。
+       现在动画播完（1.5 秒）再清；期间若又播了新的一条，按新的时刻重新算。 */
+    var _st = document.getElementById('streakTip');
+    if(_st){
+      var _age = performance.now() - _streakAt;
+      if(_age >= 1450){ _st.className = ''; _st.innerHTML = ''; }
+      else setTimeout(function(){
+        if(performance.now() - _streakAt >= 1450){ _st.className = ''; _st.innerHTML = ''; }
+      }, 1450 - _age + 40);
+    }
     var _lh = document.getElementById('lowHp'); if(_lh) _lh.className = '';
     var _fe = document.getElementById('fxEdge'); if(_fe) _fe.className = '';
   }catch(e){}
@@ -1906,16 +1924,20 @@ function findTank(id){
 }
 /* 击杀播报：本局之内一直留着，不按时间消失；只有下一局开始才清空 */
 var KF_MAX = 10;          /* 一条不删会堆满右侧画面，超出的从最旧一条开始挤掉 */
-/* ===================== 连杀体系 + 命中反馈（v1226i） =====================
+/* ===================== 连杀体系 + 命中反馈（v1226j） =====================
    连杀：同一个人 4 秒内连续击杀逐级升级，2/3/4/5+ 级各有播报。
      · 本地玩家 → 画面中央大字 + 上扬提示音（5 杀起由原本的 unbelievable 原声接管）
      · 其他人（机器人 / 队友 / 对手）→ 只在击杀条那一行挂「双杀 / 三杀」小徽章，全场都能看见
      · 被杀就断（阵亡时清零），开新局也清零
    命中反馈：打中别人 → 目标身上扩散白环 + 画面边缘暖金闪；击杀 → 金色大光环 + 白闪；
              剩最后一格血 → 画面边缘红色呼吸（纯 CSS，跟随舞台旋转）。 */
-var STREAK_WIN = 4000;
+/* 连杀窗口：坦克比 CS 慢得多（车慢、冷却 450ms、换弹 1.2s、还要等弹道飞过去），
+   4 秒窗口在一局里几乎凑不出第二杀 —— 实测真机上"连杀根本不出现"就是因为它。
+   放到 6.5 秒，三杀四杀才真的能打出来。 */
+var STREAK_WIN = 6500;
 var STREAK_TXT = ['', '', '双 杀', '三 杀', '四 杀', '五 杀', '六 杀', '七 杀', '八 杀', '九 杀', '十 杀'];
 var STREAK_EN  = ['', '', 'DOUBLE KILL', 'TRIPLE KILL', 'QUAD KILL', 'PENTA KILL', 'RAMPAGE', 'DOMINATING', 'UNSTOPPABLE', 'GODLIKE', 'LEGENDARY'];
+var _streakAt = -1e9;      /* 上一次播报时刻：局结束时用它判断"大字还没播完，别清" */
 
 function isLocalTankId(id){
   if(!G || id == null) return false;
@@ -1937,23 +1959,30 @@ function streakShow(t, n){
   if(!el) return;
   el.innerHTML = (STREAK_TXT[n] || ('连杀 ×' + n)) +
                  '<b>' + (STREAK_EN[n] || ('KILL ×' + n)) + '</b>';
-  el.style.fontSize = Math.min(30 + (n - 2) * 4, 44) + 'px';
+  el.style.fontSize = Math.min(46 + (n - 2) * 7, 84) + 'px';
   el.classList.remove('on', 'hot');
   void el.offsetWidth;                    // 强制回流，动画才能重播
   if(n >= 5) el.classList.add('hot');
   el.classList.add('on');
+  _streakAt = performance.now();
 }
-/* 上扬音阶：双杀 2 音、三杀 3 音、四杀 4 音；5 杀及以上交给 unbelieVable 原声 */
+/* 上扬音阶：双杀 2 音、三杀 3 音、四杀 4 音；5 杀及以上交给 unbelievable 原声。
+   上一版听不见的两个真原因，一起修：
+     1) 音量只有 0.16，比命中叮(0.2)还弱，又被总线上 -10dB/14:1 的压缩器压扁 → 直接提到 0.5 一档；
+     2) 和爆炸声同一时刻起音，被 0.85 秒的低频噪声盖住 → 整体延后 90ms，等爆炸峰值过去再响。 */
 function sfxStreak(n){
   audioInit();
   if(!SFX.ctx || !SFX.on) return;
   if(n >= 5) return;
   var cnt = Math.max(2, Math.min(4, n));
+  var D = 0.09;
   for(var i=0;i<cnt;i++){
-    var f = 620 * Math.pow(1.26, i);
-    aTone(f, 0.20, 'triangle', 0.16, f * 1.5, i * 0.07, 0, 0.12, 0.004);
+    var f = 700 * Math.pow(1.28, i);
+    aTone(f, 0.26, 'triangle', 0.5, f * 1.02, D + i * 0.08, 0, 0.10, 0.004);       /* 主音：够亮够响 */
+    aTone(f * 2, 0.16, 'sine', 0.18, f * 2.02, D + i * 0.08, 0, 0.06, 0.003);      /* 高八度泛音：穿透小喇叭 */
   }
-  aNoise(0.16, 0.07, 4800, 0.01, 2.4, 0, 'highpass', 0.06);
+  aTone(152, 0.26, 'sine', 0.45, 68, D, 0, 0.08, 0.004);                            /* 低频"咚"垫底，有分量 */
+  aNoise(0.22, 0.18, 5200, D, 2.0, 0, 'highpass', 0.10);                            /* 一下金属亮闪 */
 }
 var _edgeT = 0;
 function edgeFlash(kind){
@@ -7612,7 +7641,7 @@ document.getElementById('flipBtn').addEventListener('click', function(e){
 });
 
 /* ---------- 个人设置（只影响自己） ---------- */
-/* 震屏默认给 0.45：命中/挨打/击杀都靠它加重量感（v1226i 前是 0 = 完全关，反馈全靠眼睛）。
+/* 震屏默认给 0.45：命中/挨打/击杀都靠它加重量感（v1226j 前是 0 = 完全关，反馈全靠眼睛）。
    老存档里玩家自己设过就照旧用他的值；设置面板里仍可拉到 0 关掉。 */
 var US = { sens:1, shake: 0.45, assist:1 };
 function loadUser(){
