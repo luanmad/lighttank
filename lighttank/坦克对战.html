@@ -190,6 +190,17 @@
     box-shadow:0 18px 50px rgba(0,0,0,.7);}
   @media (max-width:600px){ #panel.mode-ui{max-height:92vh;} }
   #pshade{position:fixed;inset:0;background:rgba(2,5,9,.72);z-index:69;display:none;}
+  /* ---------- 网络诊断面板（URL 加 ?net=1 才出现） ---------- */
+  #netdbg{position:fixed;left:6px;bottom:6px;z-index:75;display:none;
+    font:11px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    color:#8ef0b8;background:rgba(6,12,18,.86);border:1px solid rgba(120,220,170,.35);
+    border-radius:8px;padding:6px 8px;pointer-events:auto;white-space:pre;
+    text-shadow:0 1px 2px #000;max-width:70vw;}
+  #netdbg.show{display:block;}
+  #netdbg.clip{white-space:normal;}
+  #netdbg b{color:#fff;font-weight:600;}
+  #netdbg .warn{color:#ffcf6b;}
+  #netdbg .bad{color:#ff8a8a;}
   #pshade.show{display:block;}
   #btnBotCtl.hide{display:none;}
   /* 面板不再贴底对齐：手机横屏可用高度小，贴底 + 底边距会把顶部顶出屏幕 */
@@ -732,7 +743,7 @@
 <div id="aimKnob"></div>
 <div id="fireHint">按住开火</div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.1</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.2</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -3709,12 +3720,20 @@ var NET = {
   snapAcc: 0, sendAcc: 0, gLast: 0,
   lastHp: null,
   rtt: 0,              // 客端：往返延迟（毫秒，平滑后）
-  lag: 0               // 客端：单程延迟估算 = rtt/2，房主判定回滚用（毫秒）
+  lag: 0,              // 客端：单程延迟估算 = rtt/2，房主判定回滚用（毫秒）
+  /* ---- 网络诊断（?net=1 打开面板用；这些只在内存里，不参与游戏逻辑） ---- */
+  jit: 0,              // 往返抖动：相邻两次 rtt 差的滑动平均
+  rttMax: 0,           // 观察到的最大往返
+  gapP50: 0, gapP95: 0,// 快照到达间隔分位（毫秒）
+  lost: 0, lossPct: 0, // 按快照序号缺口估的丢包
+  shadowN: 0,          // 进入"房主失联"模式的次数
+  fps: 0, bytes: 0,    // 帧率、最近一份快照字节数
+  _gaps: [], _sqPrev: 0, _rttPrev: 0, _frames: 0, _fpsAt: 0
 };
 
 /* 房主侧：每个远端玩家上报的单程延迟，判定命中时把世界倒回这么久（延迟补偿） */
 var LAGMS = {};
-var LAG_PING_MS = 1600;   // 客端测延迟的最短间隔
+var LAG_PING_MS = 800;    // 客端测延迟的最短间隔（原来 1600，跨境链路抖动大，测疏了跟不上）
 var SNAP_MS = 22;         // 房主快照间隔（毫秒），滞后换算也按这个数
 
 /* 房主侧历史环：记录每台车过去约 0.6 秒的位置，命中判定按射手当年看到的画面回滚。
@@ -4106,7 +4125,7 @@ function wsUrl(){
 function wsConnect(cb){
   if(WSC.ws && (WSC.ws.readyState === 0 || WSC.ws.readyState === 1)){ if(cb) cb(WSC.ok); return; }
   var now = Date.now();
-  if(now - WSC.lastTry < 5000) return;      // 连不上就别死循环重连，5 秒后再试
+  if(now - WSC.lastTry < 2000) return;      // 连不上就别死循环重连，2 秒后再试
   WSC.lastTry = now;
   var ws;
   try{ ws = new WebSocket(wsUrl()); }catch(e){ return; }
@@ -4117,7 +4136,11 @@ function wsConnect(cb){
     if(cb) cb(true);
   };
   ws.onmessage = function(e){ WSC.got++; try{ onRoomMsg(e.data); }catch(err){} };
-  ws.onclose = function(){ WSC.ok = false; if(cb) cb(false); };
+  ws.onclose = function(){
+    WSC.ok = false; if(cb) cb(false);
+    /* 断了立刻排一次重连（限流 2 秒），别干等定时器 */
+    if(ROOM.code) setTimeout(function(){ if(ROOM.code && !WSC.ok) wsConnect(); }, 300);
+  };
   ws.onerror = function(){ WSC.ok = false; };
 }
 function wsJoin(code){
@@ -5137,9 +5160,11 @@ function netHeartbeatStart(){
     }
   }, 3000);
   /* WS 断了（WiFi 抖一下、手机锁屏）就自动补回来；wsConnect 自己带 5 秒限流 */
+  /* 连不回来就一直走公共 MQTT（往返 600ms 起），所以重连要快一点：
+     跨境链路偶尔抖一下就断，等 4 秒才回连，那 4 秒画面全是中转延迟。 */
   setInterval(function(){
     if(ROOM.code && !WSC.ok) wsConnect();
-  }, 4000);
+  }, 1200);
 }
 
 function onRoomMsg(text){
@@ -5368,7 +5393,15 @@ function onRoomMsg(text){
       var _mn = NET.rttS[0];
       for(var _i=1;_i<NET.rttS.length;_i++) if(NET.rttS[_i] < _mn) _mn = NET.rttS[_i];
       NET.rtt = Math.round(_mn);
-      NET.lag = Math.max(0, Math.min(200, Math.round(_mn/2)));
+      /* 上限从 200 提到 400：服务器在国外时实测往返 200ms+，单程就 100ms，
+         再把对方渲染滞后算进去，200 的上限会把补偿量掐掉，客端永远差半拍。 */
+      var _lagNow = Math.round(_mn/2);
+      if(NET._rttPrev){
+        NET.jit = NET.jit ? (NET.jit*0.7 + Math.abs(_mn - NET._rttPrev)*0.3) : Math.abs(_mn - NET._rttPrev);
+      }
+      NET._rttPrev = _mn;
+      NET.rttMax = Math.max(NET.rttMax || 0, _rtt);
+      NET.lag = Math.max(0, Math.min(400, _lagNow));
     }
     return;
   }
@@ -5381,8 +5414,8 @@ function onRoomMsg(text){
              不需要两端时钟对齐，也不怕上下行不对称——这是"他屏幕上落后我多少"的直读数。
          (b) 他自报的 RTT/2：只在 sq 缺失（旧版页面）时兜底。 */
       var _lg = -1;
-      if(m.sq && NET.snapSeq){ _lg = Math.max(0, Math.min(260, (NET.snapSeq - m.sq) * SNAP_MS)); }
-      if(_lg < 0) _lg = Math.max(0, Math.min(260, (typeof m.lg === 'number' ? m.lg : 0)));
+      if(m.sq && NET.snapSeq){ _lg = Math.max(0, Math.min(500, (NET.snapSeq - m.sq) * SNAP_MS)); }
+      if(_lg < 0) _lg = Math.max(0, Math.min(500, (typeof m.lg === 'number' ? m.lg : 0)));
       LAGMS[m.f] = LAGMS[m.f] == null ? _lg : (LAGMS[m.f]*0.7 + _lg*0.3);
       try{ mqPub(JSON.stringify({ t:'pong', to:m.f, f:MYID, c:m.c })); }catch(e){}
     }
@@ -5783,6 +5816,33 @@ function netHostFinal(){
 function applySnapshot(o){
   if(!G) return;
   if(o.sq){ NET.lastSq = o.sq; NET.lastSqAt = Date.now(); }
+  /* ---- 网络诊断采样（不影响逻辑） ---- */
+  (function(o){
+    var nowD = performance.now();
+    if(NET._snapPrev){
+      var g = nowD - NET._snapPrev;
+      if(g > 0 && g < 3000){
+        NET._gaps.push(g);
+        if(NET._gaps.length > 60) NET._gaps.shift();
+        var arr = NET._gaps.slice().sort(function(a,b){return a-b;});
+        NET.gapP50 = Math.round(arr[Math.floor(arr.length*0.5)]);
+        NET.gapP95 = Math.round(arr[Math.min(arr.length-1, Math.floor(arr.length*0.95))]);
+      }
+    }
+    NET._snapPrev = nowD;
+    if(o.sq){
+      if(NET._sqPrev && o.sq > NET._sqPrev + 1){
+        NET.lost += (o.sq - NET._sqPrev - 1);
+      }
+      if(NET._sqPrev){
+        var seen = Math.max(1, NET.lost + NET._sqPrev - NET._sqStart + 1);
+        NET.lossPct = Math.round(Math.max(0, Math.min(100, NET.lost * 100 / (o.sq - (NET._sqStart || NET._sqPrev) + 1))));
+      }
+      if(!NET._sqStart) NET._sqStart = o.sq;
+      NET._sqPrev = o.sq;
+    }
+    try{ NET.bytes = JSON.stringify(o).length; }catch(e){}
+  })(o);
   /* 房主掉线期间本地接管：零星迟到的一份快照别拿来拉画面（会一顿一顿），
      等连续两份都很快到达，说明网络真恢复了，才整体对齐一次。 */
   var nowS = performance.now();
@@ -6087,7 +6147,7 @@ function netShadowGate(){
   if(!G.snapAt) return false;                 // 刚开局的第一个快照还没到，别急着接管
   var gap = G.snapAt ? (now - G.snapAt) : 9999;
   if(gap > 300 && !G.over){
-    NET.shadow = true;
+    NET.shadow = true; NET.shadowN = (NET.shadowN||0) + 1;
     NET.shadowAt = now;
     for(var i=0;i<G.tanks.length;i++){ var t=G.tanks[i]; if(t.isLocal){ t._acc = 0; } }
     lagTip(true, '房主掉线 · 本地接管，其他坦克照常打');
@@ -6435,6 +6495,13 @@ function loop(ts){
   var dt = Math.min(0.12, _ft/1000);
   lastTS = ts;
   PERF.push(_ft);
+  /* 网络面板用的帧率（1 秒一算，避免每帧取整跳字） */
+  NET._frames++;
+  if(!NET._fpsAt) NET._fpsAt = ts;
+  if(ts - NET._fpsAt >= 1000){
+    NET.fps = Math.round(NET._frames * 1000 / (ts - NET._fpsAt));
+    NET._frames = 0; NET._fpsAt = ts;
+  }
   if(running && !paused){
     if(mode === 'net' && NET.role === 'guest'){
       if(netShadowGate()){
@@ -8586,6 +8653,43 @@ syncPanel();
 applyLayout();
 
 /* ---------- 启动 ---------- */
+/* ================= 网络诊断面板 =================
+   打开方式：网址后面加 ?net=1（例如 .../lighttank/?net=1），手机也能用，刷新后仍开着。
+   只做观测，不参与任何游戏判定；数字全来自真实收发，不做美化。 */
+var NETDBG_ON = false;
+try{ NETDBG_ON = /[?&]net=1/.test(location.search) || localStorage.getItem('tank_netdbg') === '1'; }catch(e){}
+if(/[?&]net=1/.test(location.search)){ try{ localStorage.setItem('tank_netdbg','1'); }catch(e){} }
+function netdbgRender(){
+  var el = document.getElementById('netdbg');
+  if(!el) return;
+  if(!NETDBG_ON){ el.className = ''; return; }
+  el.className = 'show';
+  if(!ROOM.code && NET.role !== 'host'){
+    el.innerHTML = '<b>网络诊断</b>\n未联机（单机 / 主菜单）\n网址加 ?net=1 可随时开关';
+    return;
+  }
+  var via = WSC.ok ? 'WS 直连' : 'MQTT 中转';
+  var rtt = NET.rtt || 0, jit = Math.round(NET.jit || 0);
+  var rttCls = rtt >= 250 ? 'bad' : (rtt >= 120 ? 'warn' : '');
+  var lossCls = (NET.lossPct||0) >= 5 ? 'bad' : ((NET.lossPct||0) >= 1 ? 'warn' : '');
+  var gapCls = (NET.gapP95||0) >= 60 ? 'bad' : ((NET.gapP95||0) >= 35 ? 'warn' : '');
+  var lines = [];
+  lines.push('<b>网络诊断</b>  ' + (NET.role === 'host' ? '房主' : '客端') + ' · ' + via);
+  lines.push('RTT  <b class="' + rttCls + '">' + rtt + 'ms</b>  抖动 ' + jit + '  峰值 ' + (NET.rttMax||0));
+  lines.push('单程 ' + (NET.lag||0) + 'ms（对端画面按此补偿）');
+  lines.push('快照 间隔 P50 <b class="' + gapCls + '">' + (NET.gapP50||0) + '</b> / P95 ' + (NET.gapP95||0) + 'ms');
+  lines.push('丢包 <b class="' + lossCls + '">' + (NET.lossPct||0) + '%</b>  包 ' + (NET.bytes||0) + 'B');
+  lines.push('FPS ' + (NET.fps||0) + '  失联接管 ' + (NET.shadowN||0) + ' 次');
+  if(NET.role === 'host'){
+    var mm = 0, nn = 0;
+    for(var kk in LAGMS){ if(LAGMS[kk] > mm) mm = LAGMS[kk]; nn++; }
+    lines.push('客端最大滞后 ' + Math.round(mm) + 'ms（' + nn + ' 人）');
+  }
+  el.innerHTML = lines.join('\n');
+}
+setInterval(netdbgRender, 500);
+netdbgRender();
+
 requestAnimationFrame(loop);
 
 // 无障碍：窗口获得焦点后重置 keys，避免「按键卡住」
@@ -8729,5 +8833,6 @@ window.__tank = {
   </div>
 </div>
 
+<div id="netdbg"></div>
 </body>
 </html>

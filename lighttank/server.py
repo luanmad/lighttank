@@ -24,6 +24,7 @@
 
 import argparse
 import base64
+import collections
 import contextlib
 import hashlib
 import json
@@ -193,6 +194,71 @@ def _ws_write(wfile, lock, op, data):
         return False
 
 
+# WebSocket 发送队列（每个连接一条）
+#
+# 为什么要有它：以前房主那条连接的线程是「读到房主一帧 → 立刻同步写给每个客端」。
+# wfile.flush() 在对方 TCP 发送缓冲满（手机信号一抖、4G 切 WiFi）时会阻塞，
+# 于是房主线程被一个慢客端卡住 —— 其他人全部跟着卡，房主的读循环也停。
+# 表现出来就是「一个人网络差，全房间一起卡」。
+#
+# 现在改成：转发只往队列里塞（纳秒级），每个连接自己的写线程慢慢写。
+# 队列满了就丢最旧的帧 —— 对快照来说丢旧留新本来就是正确策略。
+WS_QUEUE_MAX = 96          # 每个连接最多压多少帧（约 2 秒的快照量），超了丢最旧
+
+
+class WsOut:
+    __slots__ = ("wf", "q", "cv", "closed", "dropped", "sent", "thread", "lock")
+
+    def __init__(self, wfile):
+        self.wf = wfile
+        self.lock = threading.Lock()      # 只属于这一条连接，绝不与别的连接共享
+        self.q = collections.deque()
+        self.cv = threading.Condition()
+        self.closed = False
+        self.dropped = 0
+        self.sent = 0
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread.start()
+
+    def push(self, op, data, prior=False):
+        """入队即返回，永不阻塞调用方（房主线程靠这个不被拖死）。"""
+        with self.cv:
+            if self.closed:
+                return
+            if len(self.q) >= WS_QUEUE_MAX:
+                # 丢最旧的；pong 这类控制帧插队，不参与丢弃
+                self.q.popleft()
+                self.dropped += 1
+            if prior:
+                self.q.appendleft((op, data))
+            else:
+                self.q.append((op, data))
+            self.cv.notify()
+
+    def _run(self):
+        while True:
+            with self.cv:
+                while not self.q and not self.closed:
+                    self.cv.wait()
+                if not self.q:
+                    return
+                op, data = self.q.popleft()
+            # flush 阻塞只影响这条连接自己的线程，不再拖累房间里的其他人
+            if not _ws_write(self.wf, self.lock, op, data):
+                with self.cv:
+                    self.closed = True
+                    self.q.clear()
+                return
+            self.sent += 1
+
+    def close(self):
+        with self.cv:
+            self.closed = True
+            self.q.clear()
+            self.cv.notify()
+
+
+
 def _ws_read(rfile):
     """返回 (opcode, payload)；连接断了返回 None"""
     h = rfile.read(2)
@@ -276,7 +342,18 @@ class Handler(SimpleHTTPRequestHandler):
         except Exception:
             return
         self.close_connection = True
-        conn = {"wf": self.wfile, "lock": threading.Lock(), "room": None}
+        # 小包游戏最怕 Nagle 攒包：关掉它，快照立刻发出去
+        try:
+            self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        except Exception:
+            pass
+        # 发送缓冲开大一点，弱网时少触发 flush 阻塞
+        try:
+            self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 256 * 1024)
+        except Exception:
+            pass
+        out = WsOut(self.wfile)
+        conn = {"wf": self.wfile, "lock": threading.Lock(), "room": None, "out": out}
         try:
             while True:
                 r = _ws_read(self.rfile)
@@ -286,7 +363,7 @@ class Handler(SimpleHTTPRequestHandler):
                 if op == 0x8:                      # close
                     break
                 if op == 0x9:                      # ping -> pong
-                    _ws_write(conn["wf"], conn["lock"], 0xA, data)
+                    conn["out"].push(0xA, data, prior=True)   # 插队，别被快照压在后面
                     continue
                 if op != 0x1:                      # 只要文本帧
                     continue
@@ -323,12 +400,17 @@ class Handler(SimpleHTTPRequestHandler):
                 else:
                     _ws_stat(room, len(data))
                 for c in targets:
-                    _ws_write(c["wf"], c["lock"], 0x1, data)
+                    # 只入队，不写 socket：谁的网差谁自己丢帧，不连累房主和其他人
+                    c["out"].push(0x1, data)
         except (BrokenPipeError, ConnectionResetError, OSError):
             pass
         except Exception:
             pass
         finally:
+            try:
+                conn["out"].close()
+            except Exception:
+                pass
             with WS_LOCK:
                 for k in list(WS_ROOMS.keys()):
                     WS_ROOMS[k].pop(id(conn), None)

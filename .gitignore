@@ -6,3 +6,7 @@ key.pem
 __pycache__/
 *.pyc
 lighttank/tank.db
+
+# 发布包不入库（构建产物，走 GitHub Release / 网盘分发）
+*.tar.gz
+lighttank/*.log
