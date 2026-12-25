@@ -183,6 +183,14 @@
     cursor:pointer;user-select:none;}
   .tgg.on{background:rgba(255,120,90,.26);border-color:rgba(255,130,90,.6);color:#ffd9c9;}
   #panel.locked .tgg:not(.pv){opacity:.35;pointer-events:none;}
+  /* 在「正立界面」里打开（主菜单 / 大厅 / 房间 / 结算 / 暂停）：搬到 body 上居中显示，盖在这些界面之上。
+     局内打开时仍留在 #stage 里跟着舞台旋转（手机竖屏时屏幕是横的）。 */
+  #panel.mode-ui{position:fixed;left:50%;top:50%;right:auto;transform:translate(-50%,-50%);
+    width:min(93vw,368px);max-height:min(92vh,700px);z-index:70;
+    box-shadow:0 18px 50px rgba(0,0,0,.7);}
+  @media (max-width:600px){ #panel.mode-ui{max-height:92vh;} }
+  #pshade{position:fixed;inset:0;background:rgba(2,5,9,.72);z-index:69;display:none;}
+  #pshade.show{display:block;}
   #btnBotCtl.hide{display:none;}
   /* 面板不再贴底对齐：手机横屏可用高度小，贴底 + 底边距会把顶部顶出屏幕 */
   #botPanel{background:rgba(4,8,12,.10);backdrop-filter:none;justify-content:center;align-items:flex-end;
@@ -724,7 +732,7 @@
 <div id="aimKnob"></div>
 <div id="fireHint">按住开火</div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.0</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.1</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -755,6 +763,7 @@
 <div class="overlay hide" id="paused">
   <h1>暂 停</h1>
   <div class="btn" id="btnResume">继续</div>
+  <div class="btn ghost" id="btnPauseSet">⚙ 设 置</div>
   <div class="btn ghost" id="btnQuit">回主菜单</div>
 </div>
 
@@ -765,11 +774,13 @@
 <!-- ===== 界面层：菜单 / 大厅 / 联机房 / 扫码 =====
      这些不放进 #stage：stage 在手机竖屏时会被整体旋转成横屏，
      界面跟着转就会「躺倒 + 点不准 + 输入框不弹键盘」。放在外面按真实屏幕方向排。 -->
+<div id="pshade"></div>
 <div class="overlay" id="menu">
   <div class="menuWrap">
     <div class="menuLeft">
       <h1>坦 克 对 战</h1>
       <div class="sub">子弹会反弹，也会打到自己</div>
+      <div class="btn ghost" id="btnMenuSet" style="margin:2px 0 8px;font-size:13px;padding:9px">⚙ 设 置 · 房间规则 / 手感</div>
       <div id="nickRow"><span class="cnthd" style="margin:0">昵称</span>
         <input id="nickInput" type="text" inputmode="text" enterkeyhint="done" maxlength="20" placeholder="20 字以内" autocomplete="off" autocapitalize="off" spellcheck="false">
         <div class="numctl" id="nickSave">存</div></div>
@@ -950,6 +961,7 @@
     <div class="sub" id="netSub"></div>
     <div class="sub" id="netStatus"></div>
     <div class="sub" id="netSrv" style="font-size:11px;opacity:.85"></div>
+    <div class="btn ghost" id="btnRoomSet" style="margin-bottom:6px">⚙ 设 置 · 房间规则 / 手感</div>
     <div class="btn ghost" id="btnNetBack">返回大厅</div>
   </div>
 </div>
@@ -1404,6 +1416,9 @@ function makeTank(id,x,y,color,bot,name,local,team){
 }
 
 function newRound(){
+  /* 开局把设置面板收起来：面板可能是从主菜单/房间页打开的（挂在 body 上），
+     不收的话它会飘在已经开打的画面上 */
+  if(typeof closePanel === 'function') closePanel();
   if(typeof audioHintCheck === 'function') audioHintCheck();
   /* 上一局的击杀播报不该带进新一局 */
   var _kfb = document.getElementById('killfeed');
@@ -8339,11 +8354,14 @@ if($('btnFs')) $('btnFs').addEventListener('click', function(){
 
 /* 规则锁定：联机时只有房主能改，其他人只读 */
 function ruleLocked(){
-  /* 房客永远只读（规则以房主为准） */
-  if(mode === 'net' && NET.role === 'guest') return true;
-  /* 一场比赛（SESSION）进行中：统一设置锁定，打完这一场或回主菜单才放开 */
+  /* 房客永远只读（规则以房主为准）。房间里 mode 还是 'bot'（要等开局才变 net），
+     所以这里必须连 ROOM.multi 一起判，否则客端在房间页能把规则改乱。 */
+  if(NET.role === 'guest' && (mode === 'net' || ROOM.multi)) return true;
   if(!SESSION.active || !G) return false;
   if(G.timeUp) return false;          /* 总时间到、已进结算=这一场结束，放开 */
+  /* 单机 / 人机：局内也能改（规则全是运行时读 P.*，改完立刻生效），自己一个人玩没有"统一"问题 */
+  if(mode !== 'net') return false;
+  /* 联机房主：开打后锁住，等这一局打完、回房间再改。局内改会把全场规则在半局中途改掉 */
   return true;
 }
 var _lkState = null;
@@ -8355,9 +8373,9 @@ function lockPanel(){
   $('panel').classList.toggle('locked', lk);
   if($('ruleLockNote')){
     $('ruleLockNote').style.display = lk ? 'block' : 'none';
-    if(lk) $('ruleLockNote').textContent = (mode === 'net' && NET.role === 'guest')
-      ? '联机中：规则由房主设定并实时同步，你这边只能查看（想改让房主改）'
-      : '比赛中：统一设置已锁定，打完这一场（或回主菜单）才能再改';
+    if(lk) $('ruleLockNote').textContent = (NET.role === 'guest' && (mode === 'net' || ROOM.multi))
+      ? '联机中：规则由房主设定并实时同步，你这边只能查看（想改让房主改）。下面的「个人设置」随时能调'
+      : '这一局已经开打，房间规则先锁住（打完这局或回房间再改）。下面的「个人设置」现在就能调';
   }
   for(var i=0;i<bind.length;i++) $(bind[i][0]).disabled = lk;
   var rst = $('btnReset');
@@ -8370,7 +8388,9 @@ function ruleSnapshot(){
 }
 var ruleTimer = 0;
 function pushRules(){
-  if(mode !== 'net' || NET.role !== 'host' || !ROOM.multi) return;
+  /* 别拿 mode 当条件：房间页里 mode 还是 'bot'，要等点开始才变 'net'。
+     以前这么写，房主在房间里改规则根本发不出去，客端只能等到开局才发现规则不一样。 */
+  if(NET.role !== 'host' || !ROOM.multi) return;
   clearTimeout(ruleTimer);
   ruleTimer = setTimeout(function(){
     netSend({ t:'rule', p: ruleSnapshot() });
@@ -8431,9 +8451,54 @@ function syncSwapTeam(){
     o.style.color = mySide ? '#ffb08a' : '#9fe1ff';
   }
 }
-$('btnSet').addEventListener('click', function(){
-  $('panel').classList.toggle('show');
+/* 设置面板有两种打开场景：
+   ① 局内 —— 留在 #stage 里，跟着舞台一起旋转（手机竖屏时屏幕是横的，留在里面位置才对）
+   ② 主菜单 / 大厅 / 房间 / 结算 / 暂停 —— 搬到 body 上居中、正立显示，盖在这些界面之上
+   同一份 DOM 同一套绑定，只换挂载点，不用维护两套面板。 */
+function uiFaceOpen(){
+  var ids = ['menu','lobby','net','result','paused','scan'];
+  for(var i=0;i<ids.length;i++){
+    var el = $(ids[i]);
+    if(el && getComputedStyle(el).display !== 'none') return true;
+  }
+  return false;
+}
+function openPanel(){
+  var pn = $('panel'), sh = $('pshade');
+  if(!pn) return;
+  if(uiFaceOpen()){
+    if(pn.parentNode !== document.body) document.body.appendChild(pn);
+    pn.classList.add('mode-ui');
+    if(sh) sh.classList.add('show');
+  } else {
+    if(pn.parentNode !== stage) stage.appendChild(pn);
+    pn.classList.remove('mode-ui');
+    if(sh) sh.classList.remove('show');
+  }
+  pn.classList.add('show');
+  /* 自己玩的时候没有"房间"，标题写成房间规则会让人以为在房间里 */
+  var h = pn.querySelector('h3');
+  if(h) h.textContent = (mode === 'net' || ROOM.multi || ROOM.code)
+    ? '房间规则 · 全场统一'
+    : '游戏规则（自己玩，改完立刻生效）';
+  if($('btnQuitGame')) $('btnQuitGame').style.display = (mode === 'net' || SESSION.active) ? '' : 'none';
   syncPanel(); syncUser(); lockPanel(); syncAudioState(); syncSwapTeam();
+}
+function closePanel(){
+  var pn = $('panel'); if(pn) pn.classList.remove('show');
+  var sh = $('pshade'); if(sh) sh.classList.remove('show');
+}
+function togglePanel(){
+  var pn = $('panel'); if(!pn) return;
+  if(pn.classList.contains('show')) closePanel(); else openPanel();
+}
+$('btnSet').addEventListener('click', togglePanel);
+if($('btnMenuSet')) $('btnMenuSet').addEventListener('click', function(){ sfxTap(); openPanel(); });
+if($('btnRoomSet')) $('btnRoomSet').addEventListener('click', function(){ sfxTap(); openPanel(); });
+if($('btnPauseSet')) $('btnPauseSet').addEventListener('click', function(){ sfxTap(); openPanel(); });
+if($('pshade')) $('pshade').addEventListener('click', closePanel);
+document.addEventListener('keydown', function(e){
+  if(e.key === 'Escape' && $('panel').classList.contains('show')) closePanel();
 });
 if($('btnSwapTeam')) $('btnSwapTeam').addEventListener('click', function(){
   if(!(mode === 'net' && (ROOM.mode === 'team' || gameMode === 'team'))){ toast('只有联网的「两队对战」才有战队'); return; }
@@ -8462,7 +8527,7 @@ if($('btnSwapTeam')) $('btnSwapTeam').addEventListener('click', function(){
   syncSwapTeam();
   if(typeof updateRoomCtl === 'function') updateRoomCtl();
 });
-$('btnClose').addEventListener('click', function(){ $('panel').classList.remove('show'); });
+$('btnClose').addEventListener('click', closePanel);
 $('btnReset').addEventListener('click', function(){
   if(ruleLocked()) return;
   for(var k in DEFAULTS) P[k] = DEFAULTS[k];
@@ -8504,7 +8569,7 @@ function netLeaveNotice(){
 
 function doQuitGame(){
   if(typeof wakeOff === 'function') wakeOff();
-  $('panel').classList.remove('show');
+  closePanel();
   keys = Object.create(null); touchFire = false;
   if(mode === 'net' || ROOM.running){
     try{ if(ROOM.code) mqPub(JSON.stringify({ t:'bye', f:MYID, r:(NET.role||'guest') })); }catch(e){}
