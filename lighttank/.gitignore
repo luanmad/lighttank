@@ -1,0 +1,8 @@
+
+# 发布包不入库
+*.tar.gz
+*.zip
+backups/
+tank.db*
+*.pem
+logs/

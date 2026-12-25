@@ -419,3 +419,96 @@ DEPLOY.md                       # 本文档
 3. **systemd 权限**：`ProtectSystem=strict` 下能否写 `tank.db`（需要 `ReadWritePaths=/opt/app/games/lighttank`），已在 unit 里配好，但没在真机起过服务。
 4. **反向代理长连接**：`proxy_read_timeout 3600s` 是否被运营商 / 云厂商 SLB 提前掐断，取决于你的网络链路。
 5. **多房间并发**：单进程 `server.py` 是单线程 asyncio，本轮没做压测，10 人房 × 多房间同开的容量上限未测。
+
+---
+
+## 十四、升级 / 打补丁 / 回滚
+
+**先记住一件事**：这个游戏的全部规则、地图、补给、连杀音效、图标都在 `index.html` 里（单文件自包含）；
+`server.py` 只是 WebSocket 中继 + 战绩落库。**绝大多数补丁只换 `index.html`**，
+不用停服、不用 `systemctl restart`、不用 `nginx -s reload`——nginx 是 `alias` 直接读磁盘，文件换完玩家刷新就生效。
+
+### 14.1 用脚本（推荐）
+
+包里有 `deploy/update.sh`，做四件事：校验 → 备份 → 按需替换 → 体检（失败自动回滚）。
+
+```bash
+cd /opt/app/games/lighttank
+
+# ① 先体检现有环境（服务起没起、WS 通不通、跑的是哪版）
+sudo ./deploy/update.sh --check
+
+# ② 把新包传到服务器（scp 或直接 wget 你收到的链接），然后
+sudo ./deploy/update.sh /root/lighttank-v1.0.1.tar.gz
+
+# ③ 出问题回滚（回到 backups/ 里最近一次的 index.html）
+sudo ./deploy/update.sh --rollback
+```
+
+脚本行为说明：
+
+| 情况 | 脚本动作 |
+|---|---|
+| 只 `index.html` 变了（99% 的补丁） | 换文件，**不动服务**，nginx 无需 reload |
+| `server.py` 也变了 | 顺手备份旧 `server.py`、替换、`systemctl restart lighttank` |
+| 新文件小于 500 KB 或找不到开局按钮 | 判定为坏包，直接退出，**不动现有文件** |
+| 体检不过（ping / 首页版本号 / WS 101 任一失败） | 自动回滚到升级前，并提示看日志 |
+| 备份累积 | `backups/` 里只留最近 10 份，自动清理 |
+
+升级后它会打印新版本号。`backups/index.html.<时间戳>` 就是每个版本的快照，随时可以拿回滚。
+
+### 14.2 手工升级（不想用脚本 / 想自己控制）
+
+```bash
+set -e
+cd /tmp && rm -rf ltnew && mkdir ltnew && tar -xzf /root/lighttank-v1.0.1.tar.gz -C ltnew
+
+# 1) 备份
+sudo mkdir -p /opt/app/games/lighttank/backups
+sudo cp -a /opt/app/games/lighttank/index.html \
+        /opt/app/games/lighttank/backups/index.html.$(date +%Y%m%d-%H%M%S)
+
+# 2) 换文件（属主必须是跑服务的那个账号，否则 nginx 读不到）
+sudo install -m 644 -o okppt -g okppt ltnew/lighttank/index.html \
+        /opt/app/games/lighttank/index.html
+
+# 3) 只有 server.py 变了才需要重启
+sudo md5sum ltnew/lighttank/server.py /opt/app/games/lighttank/server.py
+# 两个 hash 一样 → 什么都不用做；不一样 → 替换并重启：
+# sudo install -m 644 -o okppt -g okppt ltnew/lighttank/server.py /opt/app/games/lighttank/server.py
+# sudo systemctl restart lighttank
+
+# 4) 验收
+curl -s http://127.0.0.1:8888/api/ping; echo
+curl -s http://127.0.0.1:8888/ | grep -o 'v1\.[0-9][0-9.]*' | head -1     # 应打印新版本号
+curl -sI https://games.okppt.cc/arcade/lighttank/ | head -3                 # 200
+```
+
+### 14.3 只换一个 HTML 的极简版（应急）
+
+```bash
+sudo cp -a /opt/app/games/lighttank/index.html /opt/app/games/lighttank/backups/index.html.$(date +%s)
+sudo install -m 644 -o okppt -g okppt ./新index.html /opt/app/games/lighttank/index.html
+curl -s http://127.0.0.1:8888/ | grep -o 'v1\.[0-9][0-9.]*' | head -1
+```
+
+### 14.4 玩家看到旧的怎么办（缓存）
+
+`index.html` 换了但手机还显示旧版，是缓存。三种处理，按顺序试：
+
+1. 让玩家下拉刷新，或关掉页面重进（大多数情况够了）。
+2. 微信 / 抖音内置浏览器缓存更固执：退出小程序/容器再进，或清一次该站点数据。
+3. 想彻底避免，靠响应头让浏览器每次回来校验：`deploy/lighttank-nginx.conf` 里
+   `location = /arcade/lighttank/index.html` 已经带了 `add_header Cache-Control "no-cache, must-revalidate";`。
+   用这份配置部署，换完文件玩家下次打开就是新版（微信/抖音容器仍可能有自己的一层缓存，那就走第 2 条）。
+
+### 14.5 一次升级的完整时长
+
+| 步骤 | 耗时 |
+|---|---|
+| 传包 + 解包 | 几秒（1.1 MB） |
+| 换 index.html | 瞬间，**不断服**，在场玩家不受影响（他们刷新才拿到新版） |
+| 若 `server.py` 变了要重启 | 约 1~2 秒，正在打的房间会断，建议挑没人玩的时候 |
+| 体检 | 3~5 秒（WS 那条要等 2 秒超时） |
+
+所以：**只换前端 = 零停机**，随便什么时候升。
