@@ -360,15 +360,15 @@
   #result .rauto{font-size:10.5px;color:#8fb0c8;margin-top:-2px;letter-spacing:.3px;}
   /* 局间提示：总时长还没打完时，只飘一行字，不给任何按钮 */
   /* 局间提示：贴屏幕左侧，多行结构；竖屏旋转舞台时整体跟着转 90°，与其它 HUD 同方向 */
-  #rtip{position:fixed;left:10px;top:100px;transform:none;
-    max-width:340px;padding:8px 13px;border-radius:12px;
+  /* 跟着 #stage 一起转（和血量 HUD 同一坐标系），位置由 positionRoundTip() 贴着血量条下方算，
+     这样 iPhone 竖屏（整页旋转）和安卓横屏看到的相对位置一模一样，也不会盖住血量 */
+  #rtip{position:absolute;left:8px;top:78px;
+    max-width:min(340px,42%);padding:8px 13px;border-radius:12px;
     background:rgba(9,16,24,.88);
     border:1px solid rgba(120,180,220,.26);color:#cfe6f6;font-size:12px;
     line-height:1.62;letter-spacing:.3px;pointer-events:none;z-index:60;
     text-align:left;white-space:normal;word-break:break-word;
     box-shadow:0 6px 18px rgba(0,0,0,.4);}
-  #rtip.rot{left:8px;top:8px;font-size:11.5px;line-height:1.55;
-    max-width:min(46vh,300px);transform-origin:left top;}
   #rtip .mvp{color:#ffd76a;font-weight:800;font-style:normal;letter-spacing:.5px;}
   #rtip .rln{display:block;}
   @media (max-width:430px){ #rtip{padding:7px 11px;} }
@@ -670,7 +670,7 @@
 <div id="aimKnob"></div>
 <div id="fireHint">按住开火</div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc · v1226d</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc · v1226e</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -705,8 +705,8 @@
 </div>
 
 
-</div><!-- /#stage -->
 <div id="rtip" class="hide"></div>
+</div><!-- /#stage -->
 
 <!-- ===== 界面层：菜单 / 大厅 / 联机房 / 扫码 =====
      这些不放进 #stage：stage 在手机竖屏时会被整体旋转成横屏，
@@ -2175,9 +2175,21 @@ function checkOver(){
 
 /* ---- 一局打完：没打满总时长就只飘一行字（不给按钮），打满了才弹结算卡 ---- */
 var roundTipBase = '';
+/* 提示条贴在左上角血量条的正下方：留 8px，永远不吃掉血量行 */
+function positionRoundTip(){
+  var el = $('rtip'); if(!el) return;
+  var h = $('hudLeft');
+  var top = 12;
+  if(h){
+    var ot = h.offsetTop || 0, oh = h.offsetHeight || 0;
+    if(oh) top = ot + oh + 8;
+  }
+  el.style.top = Math.round(top) + 'px';
+}
 function roundTip(html, cls){
   var el = $('rtip'); if(!el) return;
   el.innerHTML = html;
+  positionRoundTip();
   el.classList.remove('win','lose');
   if(cls === 'win' || cls === 'lose') el.classList.add(cls);
   show('rtip');
@@ -6004,14 +6016,9 @@ function hidePhysHint(){
 }
 
 function applyStage(){
-  /* 局间提示条：横屏正常方向贴左上；竖屏（舞台旋转）时必须整体转同样角度，
-     否则其他 HUD 都侧着、只有它是正的，看起来"文字方向错了"。 */
-  var _rt = document.getElementById('rtip');
-  if(_rt){
-    _rt.classList.toggle('rot', !!rot);
-    _rt.style.transformOrigin = rot ? 'left top' : '';
-    _rt.style.transform = rot ? (rotFlip ? 'rotate(-90deg) translateX(-100%)' : 'rotate(90deg) translateY(-100%)') : '';
-  }
+  /* 局间提示条现在放在 #stage 内部，跟着舞台一起旋转，位置靠 positionRoundTip() 贴着血量条下方，
+     不需要再单独套一份 rotate 变换。 */
+  positionRoundTip();
   if(!rot){
     stage.style.width = LW + 'px';
     stage.style.height = LH + 'px';
