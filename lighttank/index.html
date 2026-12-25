@@ -259,8 +259,8 @@
   .bdrow .sw{width:9px;height:9px;border-radius:50%;flex:0 0 auto;}
   /* 榜单里代表"这辆车自己颜色"的小坦克图标（战绩榜 / 结算榜共用） */
   .tki{flex:0 0 auto;display:block;}
-  .bdrow .tki{width:20px;height:20px;}
-  #resRank .tki{width:14px;height:14px;margin-right:5px;}
+  .bdrow .tki{width:24px;height:24px;}
+  #resRank .tki{width:16px;height:16px;margin-right:5px;}
   .bdrow .bn{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#e2eefa;}
   .bdrow .bs{width:52px;text-align:right;color:#8fb0c8;font-variant-numeric:tabular-nums;}
   .bdrow .bk{color:#ffd166;font-weight:600;width:44px;text-align:right;}
@@ -622,7 +622,7 @@
       <div class="bdt" data-tab="a">蓝队</div>
       <div class="bdt" data-tab="b">红队</div>
     </div>
-    <div class="bdhd"><span class="brk" style="width:15px;flex:0 0 auto;text-align:right">#</span><span class="sw" style="width:20px;height:20px;visibility:hidden"></span><span class="bn">玩家</span><span class="bk">累计击杀</span><span class="bs">累计死亡</span></div>
+    <div class="bdhd"><span class="brk" style="width:15px;flex:0 0 auto;text-align:right">#</span><span class="sw" style="width:24px;height:24px;visibility:hidden"></span><span class="bn">玩家</span><span class="bk">累计击杀</span><span class="bs">累计死亡</span></div>
     <div id="boardBody"></div>
     <div class="sub" style="margin-top:10px;font-size:11px">点空白处 / TAB / 📊 关闭</div>
   </div>
@@ -663,7 +663,7 @@
 <div id="aimKnob"></div>
 <div id="fireHint">按住开火</div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc · v1225e</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc · v1225f</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -1896,16 +1896,89 @@ var boardOn = false, boardTimer = 0;
 /* 战绩榜：显示"全场累计"（击杀/死亡），一局打完不清零，只有开新一轮才归零 */
 /* 全场统计里的身份键：联机真人用 pid；单机 / 机器人没有 pid，用 id+名字兜底。
    以前局末提示只查 t.pid，单机（本地车没有 pid）时永远显示「你累计击倒 0 个」。 */
-/* 小坦克图标：俯视，车体+两条履带+炮管，整体染成这辆车自己的颜色 */
+/* 榜单里的车图标：直接用游戏里那套坦克画法渲染到离屏 canvas，出成 png。
+   车体圆盘 + 两侧履带（带齿）+ 炮塔块 + 中心黑环亮芯 + 白炮管，炮口统一朝上。
+   这样榜上的图标和场上正在跑的车一模一样，只是颜色换成这辆车自己的配色。 */
+var TKI_CACHE = {};
+function tankIconURL(color){
+  if(TKI_CACHE[color]) return TKI_CACHE[color];
+  var S = 96;
+  var cv = document.createElement('canvas'); cv.width = S; cv.height = S;
+  var g = cv.getContext('2d');
+  if(!g) return '';
+  function rr(x, y, w, h, r2){
+    g.beginPath();
+    g.moveTo(x + r2, y);
+    g.arcTo(x + w, y, x + w, y + h, r2);
+    g.arcTo(x + w, y + h, x, y + h, r2);
+    g.arcTo(x, y + h, x, y, r2);
+    g.arcTo(x, y, x + w, y, r2);
+    g.closePath();
+  }
+  var r = S * 0.30, cx = S / 2, cy = S / 2 + 1;
+  var rgb = rgbOf(color);
+  var light = mixTo(rgb, 255, 0.20);      // 车体底盘（稍暗）
+  var lighter = mixTo(rgb, 255, 0.56);    // 炮塔块（更亮）
+  var ink = '9,17,26';
+  g.translate(cx, cy);
+
+  /* 车体底盘圆盘 */
+  g.fillStyle = 'rgba(' + light + ',1)';
+  g.beginPath(); g.arc(0, 0, r * 0.96, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = 'rgba(' + ink + ',.92)';
+  g.lineWidth = Math.max(1.5, r * 0.11);
+  g.beginPath(); g.arc(0, 0, r * 0.96, 0, Math.PI * 2); g.stroke();
+
+  /* 履带：车体两侧，深底 + 密集浅齿（和游戏里一样），整体朝上 */
+  g.save(); g.rotate(-Math.PI / 2);
+  var tw = r * 0.36, tl = r * 1.86, off = r * 0.74, tn = 5, i, x, y;
+  for(var sd = -1; sd <= 1; sd += 2){
+    y = sd * off;
+    g.fillStyle = 'rgba(' + ink + ',.96)';
+    rr(-tl / 2, y - tw / 2, tl, tw, tw * 0.42); g.fill();
+    for(i = 0; i < tn; i++){
+      x = -tl / 2 + (i + 0.5) * tl / tn;
+      g.fillStyle = 'rgba(215,238,248,.85)';
+      g.fillRect(x - tw * 0.20, y - tw * 0.34, tw * 0.40, tw * 0.68);
+    }
+  }
+  g.restore();
+
+  /* 炮塔块 */
+  g.save(); g.rotate(-Math.PI / 2);
+  var bw = r * 1.44, bh = r * 0.94;
+  g.fillStyle = 'rgba(' + lighter + ',1)';
+  rr(-bw / 2, -bh / 2, bw, bh, r * 0.10); g.fill();
+  g.strokeStyle = 'rgba(' + ink + ',.50)';
+  g.lineWidth = Math.max(1, r * 0.05);
+  rr(-bw / 2, -bh / 2, bw, bh, r * 0.10); g.stroke();
+  g.restore();
+
+  /* 中心黑环 + 亮芯 */
+  g.fillStyle = 'rgba(' + ink + ',.97)';
+  g.beginPath(); g.arc(0, 0, r * 0.50, 0, Math.PI * 2); g.fill();
+  g.fillStyle = 'rgba(' + mixTo(rgb, 255, 0.62) + ',1)';
+  g.beginPath(); g.arc(0, 0, r * 0.32, 0, Math.PI * 2); g.fill();
+
+  /* 白炮管（黑描边），朝上 */
+  g.lineCap = 'butt';
+  g.strokeStyle = 'rgba(' + ink + ',.95)';
+  g.lineWidth = r * 0.44;
+  g.beginPath(); g.moveTo(0, -r * 0.18); g.lineTo(0, -r * 1.52); g.stroke();
+  g.strokeStyle = 'rgba(228,252,255,.98)';
+  g.lineWidth = r * 0.28;
+  g.beginPath(); g.moveTo(0, -r * 0.24); g.lineTo(0, -r * 1.48); g.stroke();
+
+  var url = '';
+  try{ url = cv.toDataURL('image/png'); }catch(e){ url = ''; }
+  TKI_CACHE[color] = url;
+  return url;
+}
 function tankIcon(color, px){
-  var sz = px || 15;
-  return '<svg class="tki" width="' + sz + '" height="' + sz + '" viewBox="0 0 16 16">' +
-    '<rect x="0.7" y="2.6" width="3.4" height="12" rx="1.5" fill="' + color + '" opacity=".6"/>' +
-    '<rect x="11.9" y="2.6" width="3.4" height="12" rx="1.5" fill="' + color + '" opacity=".6"/>' +
-    '<rect x="3.6" y="3.4" width="8.8" height="10.4" rx="2" fill="' + color + '"/>' +
-    '<circle cx="8" cy="8.6" r="2.7" fill="rgba(0,0,0,.4)"/>' +
-    '<rect x="7.2" y="0" width="1.6" height="8.6" rx=".8" fill="' + color + '"/>' +
-    '</svg>';
+  var sz = px || 20;
+  var u = tankIconURL(color);
+  if(!u) return '';
+  return '<img class="tki" width="' + sz + '" height="' + sz + '" src="' + u + '" alt="">';
 }
 function tankStatKey(t){
   if(!t) return '';
@@ -1957,7 +2030,7 @@ function renderBoard(){
     var meTag = t.isLocal ? '<span class="kme">（我）</span>' : '';
     html += '<div class="bdrow' + (t.isLocal ? ' me' : '') + (t.alive ? '' : ' dead') + '">' +
       '<span class="brk">' + (i + 1) + '</span>' +
-      tankIcon(t.color, 20) +
+      tankIcon(t.color, 24) +
       '<span class="bn">' + esc(tName(t)) + meTag + tmTag + (t.alive ? '' : ' <span style="color:#ff8a7a;font-size:10px">阵亡</span>') + '</span>' +
       '<span class="bk">' + r.kills + '</span>' +
       '<span class="bs">' + r.deaths + '</span></div>';
@@ -6574,7 +6647,7 @@ function showResult(){
         ? '<i class="tg ' + (e2.team === 1 ? 'cb' : 'ca') + '">' + (e2.team === 1 ? '红' : '蓝') + '</i>' : '';
       var meTag2 = e2.local ? '<span class="kme">（我）</span>' : '';
       var e2col = (e2.team === 1) ? '#ffab8c' : (e2.team === 0 ? '#8fe4ff' : '#9fbdd4');
-      html += '<div class="r' + (e2.local ? ' me' : '') + '">' + tankIcon(e2col, 14) + '<span class="n">' + (shown) + '. ' + esc(e2.name) + meTag2 + tmTag2 + '</span>'
+      html += '<div class="r' + (e2.local ? ' me' : '') + '">' + tankIcon(e2col, 16) + '<span class="n">' + (shown) + '. ' + esc(e2.name) + meTag2 + tmTag2 + '</span>'
             + '<span class="k">' + e2.kills + '</span></div>';
     }
     $('resRank').innerHTML = html;
