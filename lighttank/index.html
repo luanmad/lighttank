@@ -724,7 +724,7 @@
 <div id="aimKnob"></div>
 <div id="fireHint">按住开火</div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc · v1226n</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc · v1226o</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -1137,10 +1137,10 @@ var PICKUP_SPOTS = [
   [6.5,6.5], [14.5,6.5], [6.5,14.5], [14.5,14.5]
 ];
 var PICKUP_KIND = [
-  { t:'hp',     nm:'修 理',  sub:'ARMOR +1',    col:'#5ef2a0', icon:'+' },
-  { t:'ammo',   nm:'弹 药',  sub:'FULL AMMO',   col:'#ffd25e', icon:'≡' },
-  { t:'shield', nm:'护 盾',  sub:'SHIELD 2.5s', col:'#69c8ff', icon:'◇' },
-  { t:'boost',  nm:'增 速',  sub:'BOOST 6s',    col:'#ff9a5e', icon:'»' }
+  { t:'hp',     nm:'修 理',  sub:'ARMOR +1',    col:'#5ef2a0' },
+  { t:'ammo',   nm:'弹 药',  sub:'FULL AMMO',   col:'#ffd25e' },
+  { t:'shield', nm:'护 盾',  sub:'SHIELD 2.5s', col:'#69c8ff' },
+  { t:'boost',  nm:'增 速',  sub:'BOOST 6s',    col:'#ff9a5e' }
 ];
 var PICKUP_MAX = 3;          // 场上最多同时几个
 var PICKUP_EVERY = 7;        // 每 7 秒补一个（不足上限时）
@@ -1151,6 +1151,78 @@ var PICKUP_BOOST_MS = 6000;
 var PICKUP_BOOST_MUL = 1.6;
 
 function pickupsOn(){ return !!PICKUP_MAPS[P.map | 0]; }
+
+/* 补给图标：一律用矢量路径画，不用字体字符。
+   原因：字符在图集/字体/系统里长得不一样（≡ 像菜单、◇ 看不出是护盾、» 更像播放器快进），
+   而且这四类补给的语义必须一眼认出来，所以每个都按"东西本身"的轮廓画：
+     修理 = 医疗十字   弹药 = 一排子弹（尖头+弹身）
+     护盾 = 盾牌       增速 = 双箭头（后面带风线） */
+function pkRoundRect(g, x, y, w, h, r){
+  var rr = Math.min(r, w/2, h/2);
+  g.beginPath();
+  g.moveTo(x+rr, y);
+  g.arcTo(x+w, y, x+w, y+h, rr);
+  g.arcTo(x+w, y+h, x, y+h, rr);
+  g.arcTo(x, y+h, x, y, rr);
+  g.arcTo(x, y, x+w, y, rr);
+  g.closePath();
+}
+function drawPickIcon(g, type, cx, cy, r, col){
+  g.save();
+  g.translate(cx, cy);
+  g.lineJoin = 'round';
+  g.lineCap = 'round';
+  var dark = '#04121a';
+  if(type === 'hp'){
+    /* 修理：医疗十字（粗臂、圆角），最不会认错 */
+    var aw = r * 0.44, al = r * 1.04, cr = aw * 0.28;
+    g.fillStyle = dark;
+    pkRoundRect(g, -aw/2, -al/2, aw, al, cr); g.fill();
+    pkRoundRect(g, -al/2, -aw/2, al, aw, cr); g.fill();
+  } else if(type === 'ammo'){
+    /* 弹药：一颗竖立的子弹（尖头 + 弹身 + 弹壳底缘）。
+       窄高的剪影，和"盾牌（宽）""双箭头（两个）"在小尺寸下也能分开。 */
+    var bw = r * 0.64, bh = r * 1.50;
+    var bx = -bw/2, by = -bh/2;
+    g.fillStyle = dark;
+    g.beginPath();
+    g.moveTo(bx, by + bw*0.54);
+    g.quadraticCurveTo(bx + bw/2, by - bw*0.36, bx + bw, by + bw*0.54);
+    g.lineTo(bx + bw, by + bh);
+    g.lineTo(bx, by + bh);
+    g.closePath();
+    g.fill();
+    /* 弹壳底缘：一道补给色的箍，子弹感立刻出来 */
+    g.fillStyle = col;
+    g.fillRect(bx, by + bh*0.78, bw, Math.max(1.4, bh*0.11));
+  } else if(type === 'shield'){
+    /* 护盾：平肩、直边、下端收成长尖 —— 盾形剪影本身就够，别再加内线（小尺寸会糊成杯子） */
+    var sw = r * 1.06, sh = r * 1.26;
+    g.fillStyle = dark;
+    g.beginPath();
+    g.moveTo(-sw/2, -sh*0.46);
+    g.lineTo( sw/2, -sh*0.46);
+    g.lineTo( sw/2,  sh*0.02);
+    g.quadraticCurveTo( sw/2,  sh*0.38, 0,  sh*0.54);
+    g.quadraticCurveTo(-sw/2,  sh*0.38, -sw/2, sh*0.02);
+    g.closePath();
+    g.fill();
+  } else if(type === 'boost'){
+    /* 增速：两个分开的箭头（快进感），不留细风线 —— 细线在手机上只会糊成一团 */
+    g.strokeStyle = dark;
+    g.lineWidth = Math.max(2, r * 0.30);
+    var cw = r * 0.32, ch = r * 0.66;
+    for(var k=0;k<2;k++){
+      var bx = -r * 0.50 + k * (r * 0.52);
+      g.beginPath();
+      g.moveTo(bx, -ch/2);
+      g.lineTo(bx + cw, 0);
+      g.lineTo(bx, ch/2);
+      g.stroke();
+    }
+  }
+  g.restore();
+}
 function pickupKind(t){
   for(var i=0;i<PICKUP_KIND.length;i++) if(PICKUP_KIND[i].t === t) return PICKUP_KIND[i];
   return null;
@@ -6708,6 +6780,8 @@ function render(){
 
   /* ---- 局内补给：地上一个会呼吸的发光方框 + 图标 ---- */
   var _pkDraw = (mode === 'net' && NET.role === 'guest') ? (G.pkR || []) : (G.pickups || []);
+  var _myTank = null;
+  for(var _mt=0; _mt<G.tanks.length; _mt++) if(G.tanks[_mt].isLocal && G.tanks[_mt].alive){ _myTank = G.tanks[_mt]; break; }
   if(_pkDraw.length){
     var _pnow = performance.now();
     for(var _pk1=0; _pk1<_pkDraw.length; _pk1++){
@@ -6715,28 +6789,43 @@ function render(){
       var _kd1 = pickupKind(_po.type);
       if(!_kd1) continue;
       var _px = wx(_po.x), _py = wy(_po.y);
-      var _pr = Math.max(7, s * 0.33);
+      var _pr = Math.max(12, s * 0.46);
       var _pul = 0.6 + 0.4 * Math.sin(_pnow / 280 + _pk1 * 1.7);
+      /* 自己离得近（3.4 格内）：方块放大一圈，头顶补一条中文名 —— 远看颜色、近看文字，不会认错 */
+      var _near = false;
+      if(_myTank){
+        var _ndx = _myTank.x - _po.x, _ndy = _myTank.y - _po.y;
+        _near = (_ndx*_ndx + _ndy*_ndy) < 11.6;
+      }
+      if(_near) _pr *= 1.32;
       /* 快过期（剩 4 秒内）就加速闪，提醒别白跑 */
       if(_po.ttl != null && _po.ttl < 4) _pul = 0.35 + 0.65 * (Math.sin(_pnow / 90) * 0.5 + 0.5);
-      ctx.globalAlpha = 0.20 * _pul;
+      /* 地面光斑：远距离也能看到这里有东西 */
+      ctx.globalAlpha = 0.22 * _pul;
       ctx.fillStyle = _kd1.col;
-      ctx.beginPath(); ctx.arc(_px, _py, _pr * 1.8, 0, Math.PI * 2); ctx.fill();
-      ctx.globalAlpha = 0.92;
-      ctx.strokeStyle = _kd1.col;
-      ctx.lineWidth = Math.max(1.4, s * 0.052);
-      ctx.beginPath(); ctx.rect(_px - _pr, _py - _pr, _pr * 2, _pr * 2); ctx.stroke();
-      ctx.globalAlpha = 0.18 + 0.5 * _pul;
+      ctx.beginPath(); ctx.arc(_px, _py, _pr * 1.85, 0, Math.PI * 2); ctx.fill();
+      /* 底座：实心彩色圆角方块 —— 底色不透，上面的深色图标才看得清 */
+      ctx.globalAlpha = 0.88;
       ctx.fillStyle = _kd1.col;
-      ctx.fillRect(_px - _pr * 0.78, _py - _pr * 0.78, _pr * 1.56, _pr * 1.56);
+      pkRoundRect(ctx, _px - _pr, _py - _pr, _pr * 2, _pr * 2, _pr * 0.34);
+      ctx.fill();
+      ctx.globalAlpha = 0.95;
+      ctx.strokeStyle = 'rgba(255,255,255,.75)';
+      ctx.lineWidth = Math.max(1, s * 0.032);
+      ctx.stroke();
       ctx.globalAlpha = 1;
-      ctx.fillStyle = '#04121a';
-      ctx.font = 'bold ' + Math.max(9, Math.round(_pr * 1.05)) + 'px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(_kd1.icon, _px, _py + 1);
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'alphabetic';
+      drawPickIcon(ctx, _po.type, _px, _py, _pr * 0.82, _kd1.col);
+      if(_near){
+        ctx.font = '700 13px system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'alphabetic';
+        ctx.lineWidth = 3.4;
+        ctx.strokeStyle = 'rgba(2,8,14,.82)';
+        ctx.strokeText(_kd1.nm.replace(/\s/g, ''), _px, _py - _pr - 9);
+        ctx.fillStyle = _kd1.col;
+        ctx.fillText(_kd1.nm.replace(/\s/g, ''), _px, _py - _pr - 9);
+        ctx.textAlign = 'left';
+      }
     }
     ctx.globalAlpha = 1;
   }
