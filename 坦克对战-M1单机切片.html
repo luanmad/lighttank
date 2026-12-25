@@ -260,7 +260,7 @@
   /* 榜单里代表"这辆车自己颜色"的小坦克图标（战绩榜 / 结算榜共用） */
   .tki{flex:0 0 auto;display:block;}
   .bdrow .tki{width:24px;height:24px;}
-  #resRank .tki{width:16px;height:16px;margin-right:5px;}
+  #resRank .tki{width:18px;height:18px;margin-right:6px;}
   .bdrow .bn{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#e2eefa;}
   .bdrow .bs{width:52px;text-align:right;color:#8fb0c8;font-variant-numeric:tabular-nums;}
   .bdrow .bk{color:#ffd166;font-weight:600;width:44px;text-align:right;}
@@ -663,7 +663,7 @@
 <div id="aimKnob"></div>
 <div id="fireHint">按住开火</div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc · v1225f</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc · v1226a</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -1094,17 +1094,21 @@ function hitMap(cx,cy,r){
 /* =========================================================
    3. 世界状态
    ========================================================= */
-var COLORS = ['#4fd2ff','#ff8a5c','#7be0a6','#ffd166','#c084fc','#ff6fae','#76e3c4','#ffa5d2','#9be36a','#8fb4ff'];
-var TEAM_A = ['#4fd2ff','#2ee6a8','#8aa8ff','#6ee7f9','#a7ffd8'];   // A 队：青 / 薄荷 / 淡紫蓝 / 浅青 / 淡绿
-var TEAM_B = ['#ff7a3d','#ff4d6d','#ffc23d','#ff9f1c','#ff5ea8',
-              '#ff8a5c','#ffd166','#ff6fae','#ffa5d2'];            // B 队：橙 / 洋红 / 琥珀 / 橘黄 / 玫红 / 珊瑚 / 亮金 / 品红 / 浅粉（前 5 个是 5v5 的槽位色）
+/* 配色原则：同一场里每辆车颜色要拉开色相/明度，别让一队全是同一种色调。
+   蓝队取暖色以外的冷色+一个中性亮白，红队取暖色+中性深墨，5v5 的 5 个槽位彼此色相差都够大。 */
+var COLORS = ['#3fb8ff','#ff4d4d','#9be8b0','#ffd23d','#b06bff',
+              '#ff6fb5','#2fe6d0','#ff9a3d','#c8e83a','#f0f6ff'];   // 混战：10 色色相分散
+var TEAM_A = ['#3fb8ff','#2fe6d0','#9be8b0','#b06bff','#f0f6ff',
+              '#8aa8ff','#d9c2ff','#7cf0e0','#c9f5d8'];            // 蓝队：天蓝/青/淡绿/紫/白 + 靛蓝/淡紫/冰绿/淡薄荷
+var TEAM_B = ['#ff4d4d','#ff9a3d','#ffd23d','#ff6fb5','#c8e83a',
+              '#5b6a7a','#ff8f6b','#e0554f','#ffe08a'];            // 红队：红/橙/金/粉红/黄绿 + 墨灰/珊瑚/砖红/浅金
 /* 机器人名字跟着「配色」走：同一个颜色永远是同一个名字，换局、换房、加人减人都不变。
    真人不受影响，一律用玩家自己的昵称。 */
 var BOT_NAMES = {
-  '#4fd2ff':'青龙', '#2ee6a8':'玄武', '#8aa8ff':'麒麟', '#6ee7f9':'白泽', '#a7ffd8':'鲲鹏',
-  '#ff7a3d':'朱雀', '#ff4d6d':'血狼', '#ffc23d':'金猊', '#ff9f1c':'熔岩', '#ff5ea8':'赤练',
-  '#ff8a5c':'炎豹', '#7be0a6':'碧蛟', '#ffd166':'金雕', '#c084fc':'紫电',
-  '#ff6fae':'魅影', '#76e3c4':'青鸾', '#ffa5d2':'赤瞳', '#9be36a':'翠鳞', '#8fb4ff':'霜刃'
+  '#3fb8ff':'青龙', '#2fe6d0':'玄武', '#9be8b0':'鲲鹏', '#b06bff':'紫电', '#f0f6ff':'白泽',
+  '#8aa8ff':'麒麟', '#d9c2ff':'魅影', '#7cf0e0':'青鸾', '#c9f5d8':'霜刃',
+  '#ff4d4d':'血狼', '#ff9a3d':'朱雀', '#ffd23d':'金猊', '#ff6fb5':'赤练', '#c8e83a':'翠鳞',
+  '#5b6a7a':'玄铁', '#ff8f6b':'炎豹', '#e0554f':'赤瞳', '#ffe08a':'金雕'
 };
 function botName(color, fallback){
   var n = BOT_NAMES[String(color || '').toLowerCase()];
@@ -1980,6 +1984,14 @@ function tankIcon(color, px){
   if(!u) return '';
   return '<img class="tki" width="' + sz + '" height="' + sz + '" src="' + u + '" alt="">';
 }
+/* 榜上取某辆车自己的颜色：统计条目没带颜色时，回到场上的车身上找 */
+function tankColorOf(key){
+  if(!key || !G || !G.tanks) return '';
+  for(var i=0;i<G.tanks.length;i++){
+    if(tankStatKey(G.tanks[i]) === key) return G.tanks[i].color || '';
+  }
+  return '';
+}
 function tankStatKey(t){
   if(!t) return '';
   return t.pid || ('b' + t.id + '|' + t.name);
@@ -2306,7 +2318,7 @@ function sessionAddRound(){
     var e = SESSION.stat[key];
     if(!e){ e = SESSION.stat[key] = { key:key, name:'', local:false, team:0, kills:0, deaths:0 }; }
     /* 存 tName()：机器人内部代号是「敌3」「友1」，榜上得显示它真正的名字（玄武/鲲鹏…） */
-    e.key = key; e.name = tName(t); e.local = !!t.isLocal; e.team = (t.team|0);
+    e.key = key; e.name = tName(t); e.local = !!t.isLocal; e.team = (t.team|0); e.color = t.color || '';
     e.kills += (t.kills||0); e.deaths += (t.deaths||0);
     SESSION.teamKills[(t.team === 1) ? 1 : 0] += (t.kills||0);
   }
@@ -5204,11 +5216,13 @@ function buildSnap(includeBullets){
   if(G.over || (NET.snapSeq % 9 === 0)){
     var rl = sessionRankList(), kk2;
     o.sr = SESSION.rounds; o.stk = SESSION.teamKills.slice(); o.sw = SESSION.wins.slice(); o.sk = [];
-    for(var q3=0;q3<rl.length;q3++) o.sk.push([rl[q3].name, rl[q3].kills, rl[q3].local?1:0, rl[q3].team|0]);
+    for(var q3=0;q3<rl.length;q3++) o.sk.push([rl[q3].name, rl[q3].kills, rl[q3].local?1:0, rl[q3].team|0,
+      rl[q3].color || tankColorOf(rl[q3].key) || '']);
     o.ss = []; o.sd = G.statDone ? 1 : 0;
     for(kk2 in SESSION.stat) if(SESSION.stat.hasOwnProperty(kk2)){
       var se = SESSION.stat[kk2];
-      o.ss.push([se.key || kk2, se.name, se.kills|0, se.deaths|0, se.team|0]);
+      var seCol = se.color || tankColorOf(se.key || kk2);
+      o.ss.push([se.key || kk2, se.name, se.kills|0, se.deaths|0, se.team|0, seCol]);
     }
   }
   if(includeBullets !== false){
@@ -5356,7 +5370,8 @@ function applySnapshot(o){
     var stNew = {}, si;
     for(si=0; si<o.ss.length; si++){
       var sr2 = o.ss[si];
-      stNew[sr2[0]] = { key:sr2[0], name:sr2[1], kills:sr2[2]|0, deaths:sr2[3]|0, team:sr2[4]|0, local:false };
+      stNew[sr2[0]] = { key:sr2[0], name:sr2[1], kills:sr2[2]|0, deaths:sr2[3]|0, team:sr2[4]|0,
+                        color:(sr2[5] || ''), local:false };
     }
     SESSION.stat = stNew; SESSION.fromHost = true;
     if(o.sd != null) G.statDone = !!o.sd;
@@ -6631,7 +6646,8 @@ function showResult(){
       list = [];
       for(var rq=0; rq<SESSION.rankRemote.length; rq++){
         var rr = SESSION.rankRemote[rq];
-        list.push({ name:rr[0], kills:rr[1], local:!!rr[2], team:(rr.length > 3 ? rr[3] : null) });
+        list.push({ name:rr[0], kills:rr[1], local:!!rr[2], team:(rr.length > 3 ? rr[3] : null),
+                    color:(rr.length > 4 ? rr[4] : '') });
       }
       roundsTxt = SESSION.roundsRemote; tkA = SESSION.teamKillsRemote[0]; tkB = SESSION.teamKillsRemote[1];
     } else {
@@ -6646,8 +6662,8 @@ function showResult(){
       var tmTag2 = (gameMode === 'team' && (e2.team === 0 || e2.team === 1))
         ? '<i class="tg ' + (e2.team === 1 ? 'cb' : 'ca') + '">' + (e2.team === 1 ? '红' : '蓝') + '</i>' : '';
       var meTag2 = e2.local ? '<span class="kme">（我）</span>' : '';
-      var e2col = (e2.team === 1) ? '#ffab8c' : (e2.team === 0 ? '#8fe4ff' : '#9fbdd4');
-      html += '<div class="r' + (e2.local ? ' me' : '') + '">' + tankIcon(e2col, 16) + '<span class="n">' + (shown) + '. ' + esc(e2.name) + meTag2 + tmTag2 + '</span>'
+      var e2col = e2.color || tankColorOf(e2.key) || ((e2.team === 1) ? '#ffab8c' : (e2.team === 0 ? '#8fe4ff' : '#9fbdd4'));
+      html += '<div class="r' + (e2.local ? ' me' : '') + '">' + tankIcon(e2col, 18) + '<span class="n">' + (shown) + '. ' + esc(e2.name) + meTag2 + tmTag2 + '</span>'
             + '<span class="k">' + e2.kills + '</span></div>';
     }
     $('resRank').innerHTML = html;
