@@ -670,7 +670,7 @@
 <div id="aimKnob"></div>
 <div id="fireHint">按住开火</div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc · v1226g</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc · v1226h</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -1231,15 +1231,17 @@ function newRound(){
         G.tanks.push(ftk);
       }
     } else {
-      var paN = pickSpawns(5, ZONE.a0, ZONE.a1, rnd, 3.2);
-      var pbN = pickSpawns(5, ZONE.b0, ZONE.b1, rnd, 3.2);
+      var _cntA = 0, _cntB = 0, _ci;
+      for(_ci=0;_ci<list.length;_ci++){ if(list[_ci].team) _cntB++; else _cntA++; }
+      var paN = pickSpawns(Math.max(5, _cntA), ZONE.a0, ZONE.a1, rnd, 3.2);
+      var pbN = pickSpawns(Math.max(5, _cntB), ZONE.b0, ZONE.b1, rnd, 3.2);
       for(var ri=0; ri<list.length; ri++){
         var e = list[ri], tm = e.team ? 1 : 0;
         var idx = (tm === 0) ? ia++ : ib++;
-        var spn = (tm === 0 ? paN : pbN)[idx % 5];
+        var spn = tm === 0 ? paN[idx % paN.length] : pbN[idx % pbN.length];
         var _slB = (e.slot != null) ? (e.slot|0) : -1;
-        if(_slB < 0){ for(var _q=0;_q<5;_q++){ var _dup=false; for(var _p=0;_p<ri;_p++){ var _pe=list[_p]; if((_pe.team?1:0)===tm && (_pe.slot|0)===_q) _dup=true; } if(!_dup){ _slB=_q; break; } } if(_slB<0) _slB = idx % 5; }
-        var colr = (tm === 0 ? TEAM_A : TEAM_B)[_slB % 5];
+        if(_slB < 0){ for(var _q=0;_q<10;_q++){ var _dup=false; for(var _p=0;_p<ri;_p++){ var _pe=list[_p]; if((_pe.team?1:0)===tm && (_pe.slot|0)===_q) _dup=true; } if(!_dup){ _slB=_q; break; } } if(_slB<0) _slB = idx % 9; }
+        var colr = (tm === 0 ? TEAM_A : TEAM_B)[_slB % (tm === 0 ? TEAM_A.length : TEAM_B.length)];
         var tk = makeTank(ri + 1, spn[0], spn[1], colr, !!e.bot, nmDec(e.nm), e.pid === MYID, tm);
         tk.pid = e.pid;
         G.tanks.push(tk);
@@ -3813,7 +3815,7 @@ function netApiProbe(){
   if(!(location.protocol === 'http:' || location.protocol === 'https:')) return;
   try{
     fetch('a'+'pi/ping', { cache:'no-store' }).then(function(r){ return r.ok ? r.json() : null; })
-      .then(function(j){ if(j && j.ok){ NETAPI.ok = true; if($('lobSrv')) $('lobSrv').textContent = '本地服务器：已连接（房间与战绩会记进 SQLite）'; } })
+      .then(function(j){ if(j && j.ok){ NETAPI.ok = true; if($('lobSrv')) $('lobSrv').textContent = '本地服务器：已连接'; } })
       .catch(function(){});
   }catch(e){}
 }
@@ -3929,7 +3931,7 @@ function lobbySyncForm(){
   if($('botNum')) $('botNum').textContent = LOBCFG.bots;
   if($('botANum')) $('botANum').textContent = LOBCFG.botsA;
   if($('botBNum')) $('botBNum').textContent = LOBCFG.botsB;
-  if($('capHint')) $('capHint').textContent = team ? '蓝队 / 红队各自最多 5 人，可以不对等' : '混战最多 10 人';
+  if($('capHint')) $('capHint').textContent = team ? '总共不超过 10 人，蓝 / 红两队人数可以不对等' : '混战最多 10 人';
   if($('botRowLobFfa')) $('botRowLobFfa').style.display = team ? 'none' : 'flex';
   if($('botRowLobTeam')) $('botRowLobTeam').style.display = team ? 'flex' : 'none';
   if($('lobSideWrap')){
@@ -3952,9 +3954,9 @@ function lobHint(msg){
 function clampLob(){
   LOBCFG.cap = Math.max(2, Math.min(10, LOBCFG.cap || 10));
   if(LOBCFG.mode === 'team'){
-    // 两队：每队最多 5 人（实机 5 套配色），两边人数可以不一样
-    LOBCFG.botsA = Math.max(0, Math.min(LOBCFG.botsA | 0, 5));
-    LOBCFG.botsB = Math.max(0, Math.min(LOBCFG.botsB | 0, 5));
+    // 两队：每队人数不限（配色会循环取），只要求机器人总数不超总人数
+    LOBCFG.botsA = Math.max(0, LOBCFG.botsA | 0);
+    LOBCFG.botsB = Math.max(0, LOBCFG.botsB | 0);
     var room = Math.max(0, LOBCFG.cap - 1);                 // 房主自己占 1 位（蓝队）
     while(LOBCFG.botsA + LOBCFG.botsB > room){
       if(LOBCFG.botsB > 0 && (LOBCFG.botsB >= LOBCFG.botsA)) LOBCFG.botsB--; else if(LOBCFG.botsA > 0) LOBCFG.botsA--; else break;
@@ -3991,7 +3993,7 @@ function botsRebuild(fillToCap){
     return 'bot' + n;
   }
   if(ROOM.mode === 'team'){
-    // 两队：按房主指定的蓝/红机器人数量补足（只补差额，已有的不动），每队上限 5 套配色
+    // 两队：按房主指定的蓝/红机器人数量补足（只补差额，已有的不动），每队只受总人数约束
     for(i=0;i<list.length;i++) list[i].team = list[i].team ? 1 : 0;
     var a = 0, b = 0, ba = 0, bb = 0;
     for(i=0;i<list.length;i++) if(list[i].team === 0) a++; else b++;
@@ -4000,8 +4002,16 @@ function botsRebuild(fillToCap){
     }
     var wantA = (typeof ROOM.botsA === 'number') ? ROOM.botsA : Math.floor((ROOM.botWant || 0) / 2);
     var wantB = (typeof ROOM.botsB === 'number') ? ROOM.botsB : ((ROOM.botWant || 0) - wantA);
-    var tgtA = fillToCap ? Math.max(ba, Math.min(5 - a, 10)) : Math.min(Math.max(0, wantA), 5 - a);
-    var tgtB = fillToCap ? Math.max(bb, Math.min(5 - b, 10)) : Math.min(Math.max(0, wantB), 5 - b);
+    var tgtA, tgtB;
+    if(fillToCap){
+      tgtA = Math.min(Math.max(ba, wantA), room);
+      tgtB = Math.min(Math.max(bb, wantB), room);
+      var leftFill = Math.max(0, room - tgtA - tgtB);
+      if(leftFill > 0) tgtA += leftFill;             // 还有空位就补机器人（先补蓝队）
+    } else {
+      tgtA = Math.min(Math.max(0, wantA), room);
+      tgtB = Math.min(Math.max(0, wantB), room);
+    }
     var left = Math.max(0, room - tgtA - tgtB);
     while(tgtA + tgtB > room){ if(tgtB > 0 && tgtB >= tgtA) tgtB--; else if(tgtA > 0) tgtA--; else break; }
     // 先按原样保留，多出来的从队尾删
@@ -4105,7 +4115,7 @@ function renderRoster(){
     var _btm = e.team ? 1 : 0, _bsl = (e.slot != null) ? (e.slot|0) : 0;
     /* 机器人显示它的固定名字（跟颜色绑定），真人还是自己的昵称。
        混战里颜色是按名单顺序取 COLORS，所以名字也要按同一个顺序取，不然名单写的和车上画的不是一台车。 */
-    var _col = (ROOM.mode === 'team') ? (_btm ? TEAM_B : TEAM_A)[_bsl % 5]
+    var _col = (ROOM.mode === 'team') ? (_btm ? TEAM_B : TEAM_A)[_bsl % (_btm ? TEAM_B.length : TEAM_A.length)]
                                       : COLORS[(idx | 0) % COLORS.length];
     var nmv = e.bot ? botName(_col, '机器人') : nmDec(e.nm || '');
     var me = (e.pid === MYID) ? ' me' : '';
@@ -4222,7 +4232,7 @@ function assignTeamSlots(){
   for(i=0;i<ROOM.roster.length;i++){
     e = ROOM.roster[i]; if(!e) continue;
     tm = e.team ? 1 : 0;
-    if(e.slot != null && e.slotTeam === tm && !used[tm][e.slot] && e.slot >= 0 && e.slot < 5){
+    if(e.slot != null && e.slotTeam === tm && !used[tm][e.slot] && e.slot >= 0 && e.slot < 10){
       used[tm][e.slot] = e.pid;                       // 没换队：原槽位作数
     } else { e.slot = null; e.slotTeam = null; }
   }
@@ -4230,8 +4240,8 @@ function assignTeamSlots(){
     e = ROOM.roster[i]; if(!e) continue;
     if(e.slot != null) continue;
     tm = e.team ? 1 : 0;
-    var sl = 0; while(sl < 5 && used[tm][sl]) sl++;
-    if(sl > 4) sl = 4;
+    var sl = 0; while(sl < 10 && used[tm][sl]) sl++;
+    if(sl > 9) sl = 9;
     e.slot = sl; e.slotTeam = tm; used[tm][sl] = e.pid;
   }
 }
@@ -4258,7 +4268,7 @@ function hostReconcileTanks(){
     var maxId = 0, j;
     for(j=0;j<G.tanks.length;j++) if(G.tanks[j].id > maxId) maxId = G.tanks[j].id;
     var _sl = slotOf(pid, tm); if(_sl < 0) _sl = 0;
-    var col = (ROOM.mode === 'team') ? (tm === 0 ? TEAM_A : TEAM_B)[_sl % 5] : COLORS[G.tanks.length % COLORS.length];
+    var col = (ROOM.mode === 'team') ? (tm === 0 ? TEAM_A : TEAM_B)[_sl % (tm === 0 ? TEAM_A.length : TEAM_B.length)] : COLORS[G.tanks.length % COLORS.length];
     var nk = makeTank(maxId + 1, sp[0], sp[1], col, true, nmDec(e.nm), false, tm);
     nk.pid = pid; nk.shield = 1200;
     G.tanks.push(nk);
@@ -4275,9 +4285,14 @@ function hostSetBots(n, side){
   if(NET.role !== 'host') return;
   if(ROOM.mode === 'team'){
     side = (side === 1) ? 1 : 0;
-    var want = Math.max(0, Math.min(n | 0, 5));
+    /* 每队不再限 5 个：只看总人数。该队能加多少 = 总人数 - 真人 - 另一队机器人 */
+    var _hum = rosterCounts().h;
+    var _other = (side === 0) ? (ROOM.botsB || 0) : (ROOM.botsA || 0);
+    var _roomT = Math.max(0, (ROOM.cap || 10) - _hum - _other);
+    var want = Math.max(0, Math.min(n | 0, _roomT));
     if(side === 0) ROOM.botsA = want; else ROOM.botsB = want;
     ROOM.botWant = (ROOM.botsA || 0) + (ROOM.botsB || 0);
+    if((n | 0) > _roomT) setNetStatus('房间总人数已满 ' + (ROOM.cap || 10) + ' 人，想多加机器人先把总人数调大');
   } else {
     var cnt = rosterCounts(), room = (ROOM.cap || 10) - cnt.h;
     ROOM.botWant = Math.max(0, Math.min(n | 0, room));
@@ -4302,21 +4317,6 @@ function addGuestToRoster(pid, nm, side){
   var tm = (side === 1) ? 1 : 0;
   var cap = ROOM.cap || 10;
 
-  // 先看目标队伍是不是满 5（只有 5 套配色），满了先让一个同队机器人让位
-  if(team){
-    var cntT = 0, k;
-    for(k=0;k<ROOM.roster.length;k++) if(ROOM.roster[k].team === tm) cntT++;
-    if(cntT >= 5){
-      for(k=ROOM.roster.length-1;k>=0;k--){
-        if(ROOM.roster[k].bot && ROOM.roster[k].team === tm){
-          ROOM.roster.splice(k,1);
-          if(tm === 0) ROOM.botsA = Math.max(0, (ROOM.botsA||0) - 1); else ROOM.botsB = Math.max(0, (ROOM.botsB||0) - 1);
-          cntT--; break;
-        }
-      }
-      if(cntT >= 5) return false;
-    }
-  }
 
   // 总人数到上限：任意机器人让位（真人不挤真人）
   var cnt = rosterCounts();
@@ -4364,7 +4364,7 @@ function hostAdmitNow(pid, team){
   var nmS = '';
   for(var k=0;k<ROOM.roster.length;k++) if(String(ROOM.roster[k].pid) === String(pid)) nmS = ROOM.roster[k].nm || '';
   var _slI = slotOf(pid, tm); if(_slI < 0) _slI = 0;
-  var colr = (tm ? TEAM_B : TEAM_A)[_slI % 5];
+  var colr = (tm ? TEAM_B : TEAM_A)[_slI % (tm ? TEAM_B.length : TEAM_A.length)];
   var tk = makeTank(maxId + 1, sp[0], sp[1], colr, false, nmDec(nmS), false, tm);
   tk.pid = pid;
   tk.shield = 2500;
@@ -4380,9 +4380,19 @@ function hostStartMatch(){
     // 两队：按房主设的蓝/红机器人数开打，只有某队一个人都没有时补 1 个机器人，不强行凑满
     var ca = 0, cb = 0, ii;
     for(ii=0;ii<ROOM.roster.length;ii++){ if(ROOM.roster[ii].team === 1) cb++; else ca++; }
-    if(ca === 0) ROOM.botsA = Math.max(1, ROOM.botsA || 0);
-    if(cb === 0) ROOM.botsB = Math.max(1, ROOM.botsB || 0);
-    ROOM.botWant = (ROOM.botsA || 0) + (ROOM.botsB || 0);
+    /* 某队一个人都没有时补 1 个机器人陪打，但不能把总人数顶破（满了就从另一队挪一个） */
+    var _capM = ROOM.cap || 10, _hun = rosterCounts().h;
+    var _bA = ROOM.botsA | 0, _bB = ROOM.botsB | 0;
+    if(ca === 0 && _bA === 0 && cb > 0){
+      if(_hun + _bA + _bB < _capM) _bA = 1;
+      else if(_bB > 1){ _bB--; _bA = 1; }
+    }
+    if(cb === 0 && _bB === 0 && ca > 0){
+      if(_hun + _bA + _bB < _capM) _bB = 1;
+      else if(_bA > 1){ _bA--; _bB = 1; }
+    }
+    ROOM.botsA = _bA; ROOM.botsB = _bB;
+    ROOM.botWant = _bA + _bB;
     botsRebuild(false);
   } else {
     ROOM.botWant = Math.max(0, (ROOM.cap || 10) - rosterCounts().h);
@@ -5354,7 +5364,7 @@ function applySnapshot(o){
       /* id 优先用房主给的那个（d[16]）：重新进房 / 中途加入时本地是空战场，
          自己编号会从 1 开始，跟房主那边对不上 —— 子弹归属、命中、显示名字全会错位。 */
       var _sid = (d[16] | 0) || (++maxId);
-      k = makeTank(_sid, d[0], d[1], d[13] || ((d[10] === 1 ? TEAM_B : TEAM_A)[i % 5]), false, nmDec(d[12] || ''), String(pid) === String(MYID), d[10] | 0);
+      k = makeTank(_sid, d[0], d[1], d[13] || ((d[10] === 1 ? TEAM_B : TEAM_A)[i % (d[10] === 1 ? TEAM_B.length : TEAM_A.length)]), false, nmDec(d[12] || ''), String(pid) === String(MYID), d[10] | 0);
       k.pid = pid;
       k.netInit = true; k.nx = d[0]; k.ny = d[1];
       G.tanks.push(k);
@@ -6959,7 +6969,7 @@ if($('capPlus')) $('capPlus').addEventListener('click', function(){
   var c0 = LOBCFG.cap; LOBCFG.cap += 1; sfxTap(); lobbySyncForm();
   if(LOBCFG.cap === c0) lobHint('总人数最多 10 人');
 });
-/* 加减机器人：只要不超过总人数就随便加，蓝红各队最多 5（配色只有 5 套） */
+/* 加减机器人：两队各自不限单队人数，只要求总数（含自己）不超过总人数 */
 function lobBotStep(delta, side){
   var before = (side == null) ? LOBCFG.bots : (side === 0 ? LOBCFG.botsA : LOBCFG.botsB);
   if(side == null) LOBCFG.bots += delta;
@@ -6967,7 +6977,7 @@ function lobBotStep(delta, side){
   else LOBCFG.botsB += delta;
   sfxTap(); lobbySyncForm();
   var after = (side == null) ? LOBCFG.bots : (side === 0 ? LOBCFG.botsA : LOBCFG.botsB);
-  if(delta > 0 && after === before) lobHint('加不上了：总人数上限 ' + LOBCFG.cap + ' 人（含你自己）' + (side != null ? '，或该队已满 5 人' : ''));
+  if(delta > 0 && after === before) lobHint('加不上了：总人数已满 ' + LOBCFG.cap + ' 人（含你自己），想多加机器人先把总人数调大');
 }
 if($('botMinus')) $('botMinus').addEventListener('click', function(){ lobBotStep(-1, null); });
 if($('botPlus')) $('botPlus').addEventListener('click', function(){ lobBotStep(1, null); });
@@ -7538,13 +7548,15 @@ function botPanelSync(){
   $('bpRowB').style.display = team ? '' : 'none';
   $('bpInfoB').style.display = team ? '' : 'none';
   if(team){
-    var maxA = Math.max(0, 5 - c.hA), maxB = Math.max(0, 5 - c.hB);
+    /* 每队不限 5 辆：该队机器人能加多少 = 总人数 - 全部真人 - 另一队机器人 */
+    var capT = ROOM.cap || 10;
+    var maxA = Math.max(0, capT - c.hA - c.hB - c.bB), maxB = Math.max(0, capT - c.hA - c.hB - c.bA);
     $('bpAN').textContent = c.bA;
     $('bpBN').textContent = c.bB;
     $('bpInfoA').innerHTML = '场上 <b>' + (c.hA + c.bA) + '</b> 辆（真人 ' + c.hA + ' + 机器人 ' + c.bA +
-      '），每队最多 5 辆，还能加 <b>' + Math.max(0, maxA - c.bA) + '</b>';
+      '），本房间上限 ' + capT + ' 辆，还能加 <b>' + Math.max(0, maxA - c.bA) + '</b>';
     $('bpInfoB').innerHTML = '场上 <b>' + (c.hB + c.bB) + '</b> 辆（真人 ' + c.hB + ' + 机器人 ' + c.bB +
-      '），每队最多 5 辆，还能加 <b>' + Math.max(0, maxB - c.bB) + '</b>';
+      '），本房间上限 ' + capT + ' 辆，还能加 <b>' + Math.max(0, maxB - c.bB) + '</b>';
     $('bpAM').classList.toggle('off', c.bA <= 0);
     $('bpAP').classList.toggle('off', c.bA >= maxA);
     $('bpBM').classList.toggle('off', c.bB <= 0);
@@ -7570,7 +7582,9 @@ if($('btnBotCtl')){
   var bpApply = function(side, d){
     var c = botCounts(), team = (ROOM.mode === 'team');
     if(team){
-      var cur = side ? c.bB : c.bA, max = Math.max(0, 5 - (side ? c.hB : c.hA));
+      /* 每队不限 5 辆：该队最多能到 = 总人数 - 全部真人 - 另一队机器人 */
+      var capT = ROOM.cap || 10, cur = side ? c.bB : c.bA;
+      var max = Math.max(0, capT - c.hA - c.hB - (side ? c.bA : c.bB));
       var next = Math.max(0, Math.min(max, cur + d));
       if(next === cur) return;
       hostSetBots(next, side ? 1 : 0);
@@ -7976,6 +7990,10 @@ window.__tank = {
     t.alive = false; t.hp = 0;
     checkOver();
     return 'ok';
+  },
+  tanks: function(){
+    if(!G) return [];
+    return G.tanks.map(function(t){ return { id:t.id, x:+t.x.toFixed(1), y:+t.y.toFixed(1), tm:t.team, bot:!!t.bot, col:t.color, alive:!!t.alive }; });
   },
   perf: function(on){
     if(on !== undefined){ PERF.on = !!on; var b = document.getElementById('perfBadge'); if(b) b.classList.toggle('hide', !PERF.on); }
