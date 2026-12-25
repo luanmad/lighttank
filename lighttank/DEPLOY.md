@@ -390,3 +390,31 @@ deploy/lighttank.service        # systemd unit
 deploy/lighttank-nginx.conf     # nginx 片段
 DEPLOY.md                       # 本文档
 ```
+
+---
+
+## 十三、本仓库已实测 / 未实测的边界（v1.0.0）
+
+写清楚哪些是跑出来的、哪些还要你在目标机上确认，免得照着文档踩空。
+
+**已在测试机上实跑通过**（Ubuntu 22.04.5 / nginx 1.18.0 / Python 3.12，`server.py --http` + 本仓库 `deploy/lighttank-nginx.conf`，alias 指向模拟安装目录 `/tmp/inst`）：
+
+| 检查项 | 结果 |
+|---|---|
+| `nginx -t` 语法校验（include 本片段） | 通过 |
+| `GET /arcade/lighttank/` | 200，页面正常渲染，footer 显 `v1.0.0` |
+| `GET /arcade/lighttank`（无斜杠） | 301 |
+| `GET /arcade/lighttank/api/ping` | `{"ok": 1, "ts": …}`，反代通 |
+| `GET /arcade/lighttank/ws`（裸 HTTP Upgrade 握手） | 101 Switching Protocols（带 `?x=1` 查询串同样 101） |
+| 浏览器内 `new WebSocket(...)`（页面挂在 `/arcade/lighttank/` 与 `/arcade/lighttank/index.html` 两种 URL） | 均 OPEN，且都算出 `…/arcade/lighttank/ws` |
+| `GET /arcade/lighttank/server.py` | 404（不泄露源码） |
+| `GET /arcade/lighttank/tank.db` | 404（不泄露数据库） |
+| `GET /arcade/lighttank/foo/` | 404（未知子路径兜底） |
+
+**没有实测、需要在目标服务器上自己确认**：
+
+1. **Ubuntu 26.04 实机**：文档里的包名（`nginx`、`certbot`、`python3-certbot-nginx`）、`systemd` 单元语义、默认 nginx 版本，均按通用写法给出，未在 26.04 上装过。装完先跑 `nginx -t` 和第七节验收清单。
+2. **HTTPS / WSS**：测试机没有 `games.okppt.cc` 证书，`wss://` 只验证了「前端算出的地址正确」，TLS 握手、证书链、`Upgrade` 在真实 TLS 上的行为要靠实机。部署后务必用手机真机进房间确认底部显示「联机：局域网直连/公网中转」而不是橙色告警。
+3. **systemd 权限**：`ProtectSystem=strict` 下能否写 `tank.db`（需要 `ReadWritePaths=/opt/app/games/lighttank`），已在 unit 里配好，但没在真机起过服务。
+4. **反向代理长连接**：`proxy_read_timeout 3600s` 是否被运营商 / 云厂商 SLB 提前掐断，取决于你的网络链路。
+5. **多房间并发**：单进程 `server.py` 是单线程 asyncio，本轮没做压测，10 人房 × 多房间同开的容量上限未测。
