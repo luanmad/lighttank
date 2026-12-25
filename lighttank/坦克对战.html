@@ -233,6 +233,10 @@
     border:1px solid rgba(255,255,255,.07);color:#d6e6f4;opacity:0;transition:opacity .18s;
     white-space:nowrap;overflow:hidden;}
   .kf.show{opacity:1;}
+  /* 击杀条里的连杀徽章：谁在这局里连着杀，一眼能看出来 */
+  .kst{font-style:normal;font-size:9.5px;font-weight:800;letter-spacing:.5px;padding:1px 4px;border-radius:3px;
+    background:linear-gradient(180deg,rgba(255,196,90,.28),rgba(255,150,40,.16));
+    border:1px solid rgba(255,190,90,.42);color:#ffd88e;margin-left:3px;}
   .kf .kbar{width:3px;align-self:stretch;border-radius:3px 0 0 3px;flex:0 0 auto;}
   .kf b{font-weight:600;max-width:52px;overflow:hidden;text-overflow:ellipsis;}
   .kf .vic{max-width:52px;overflow:hidden;text-overflow:ellipsis;}
@@ -569,6 +573,33 @@
     z-index:40;pointer-events:none;opacity:0;transition:opacity .35s;
     text-align:center;line-height:1.7;box-shadow:0 10px 40px rgba(0,0,0,.5);}
   #physHint.show{opacity:1;}
+
+/* ---- 连杀播报（舞台内，跟随旋转，永远是画面的正中偏上） ---- */
+#streakTip{position:absolute;left:50%;top:24%;transform:translate(-50%,-50%) scale(.7);
+  pointer-events:none;text-align:center;opacity:0;z-index:7;white-space:nowrap;
+  font-size:30px;font-weight:900;letter-spacing:5px;color:#fff3cf;
+  text-shadow:0 0 22px rgba(255,180,60,.85),0 2px 0 rgba(0,0,0,.55);}
+#streakTip.on{animation:streakPop .95s cubic-bezier(.2,.9,.3,1) forwards;}
+#streakTip b{display:block;font-size:12px;font-weight:800;letter-spacing:3px;color:#ffd479;
+  opacity:.9;margin-top:3px;text-shadow:0 0 10px rgba(255,150,40,.8);}
+#streakTip.hot{color:#fff;text-shadow:0 0 26px rgba(255,120,40,1),0 0 46px rgba(255,90,30,.7),0 2px 0 rgba(0,0,0,.6);}
+@keyframes streakPop{
+  0%{opacity:0;transform:translate(-50%,-50%) scale(.6) rotate(-3deg);}
+  16%{opacity:1;transform:translate(-50%,-50%) scale(1.12) rotate(0deg);}
+  30%{transform:translate(-50%,-50%) scale(1);}
+  72%{opacity:1;transform:translate(-50%,-50%) scale(1);}
+  100%{opacity:0;transform:translate(-50%,-72%) scale(.96);}
+}
+/* ---- 命中/击杀时画面边缘闪光（打中别人=暖金，击杀=白） ---- */
+#fxEdge{position:absolute;inset:0;pointer-events:none;z-index:6;opacity:0;
+  transition:opacity .16s ease-out;}
+#fxEdge.hit{opacity:1;box-shadow:inset 0 0 54px 10px rgba(255,206,110,.55);transition-duration:.05s;}
+#fxEdge.kill{opacity:1;box-shadow:inset 0 0 90px 20px rgba(255,255,255,.42);transition-duration:.04s;}
+/* ---- 残血警示：最后一格血时边缘红色呼吸 ---- */
+#lowHp{position:absolute;inset:0;pointer-events:none;z-index:5;opacity:0;
+  box-shadow:inset 0 0 66px 14px rgba(255,52,42,.75);}
+#lowHp.on{animation:lowPulse 1.05s ease-in-out infinite;}
+@keyframes lowPulse{0%,100%{opacity:.28}50%{opacity:.82}}
 </style>
 </head>
 <body>
@@ -593,6 +624,10 @@
 </div>
 
 <div id="killfeed"></div>
+<!-- 连杀大字 / 命中与击杀边缘闪光 / 残血警示：都在 #stage 内，跟随舞台旋转 -->
+<div id="streakTip"></div>
+<div id="fxEdge"></div>
+<div id="lowHp"></div>
 
 <!-- 局内加机器人（只有房主能看到这个按钮） -->
 <div class="overlay hide" id="botPanel">
@@ -670,7 +705,7 @@
 <div id="aimKnob"></div>
 <div id="fireHint">按住开火</div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc · v1226h</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc · v1226i</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -1144,6 +1179,7 @@ function makeTank(id,x,y,color,bot,name,local,team){
     ammo: P.ammo, reload: 0,        // 弹夹与装填
     recoil: 0, muzzle: 0,          // 开火表现：后坐、炮口焰
     alive:true, bot:!!bot, isLocal:!!local, team:(team||0), kills:0,
+    streak: 0, streakAt: -1e9,     /* 连杀：4 秒内连续击杀才累加，死了清零 */
     think:0, dir:0
   };
 }
@@ -1162,6 +1198,11 @@ function newRound(){
      以前换图 / 上一局砖墙被打碎后重建 MAP，这里没让 mapVer 变 → 画面上还是上一局那张图
      （甚至是上局打出来的洞），坦克却按新图出生，看着就是"人出来了墙没好"。 */
   mapVer++;
+  try{
+    var _st = document.getElementById('streakTip'); if(_st){ _st.className = ''; _st.innerHTML = ''; }
+    var _lh = document.getElementById('lowHp'); if(_lh) _lh.className = '';
+    var _fe = document.getElementById('fxEdge'); if(_fe) _fe.className = '';
+  }catch(e){}
   G = {
     tanks: [],
     bullets: [],
@@ -1174,6 +1215,7 @@ function newRound(){
     winner: null,
     shake: 0,
     flash: 0,
+    rings: [],                /* 命中/击杀的扩散光环（纯视觉，本地生成） */
     teamWin: -1,
     ubiDone: 0                /* 本局「单人清场」彩蛋音是否已播过 */
   };
@@ -1864,7 +1906,74 @@ function findTank(id){
 }
 /* 击杀播报：本局之内一直留着，不按时间消失；只有下一局开始才清空 */
 var KF_MAX = 10;          /* 一条不删会堆满右侧画面，超出的从最旧一条开始挤掉 */
-function killFeedAdd(kT, vT){
+/* ===================== 连杀体系 + 命中反馈（v1226i） =====================
+   连杀：同一个人 4 秒内连续击杀逐级升级，2/3/4/5+ 级各有播报。
+     · 本地玩家 → 画面中央大字 + 上扬提示音（5 杀起由原本的 unbelievable 原声接管）
+     · 其他人（机器人 / 队友 / 对手）→ 只在击杀条那一行挂「双杀 / 三杀」小徽章，全场都能看见
+     · 被杀就断（阵亡时清零），开新局也清零
+   命中反馈：打中别人 → 目标身上扩散白环 + 画面边缘暖金闪；击杀 → 金色大光环 + 白闪；
+             剩最后一格血 → 画面边缘红色呼吸（纯 CSS，跟随舞台旋转）。 */
+var STREAK_WIN = 4000;
+var STREAK_TXT = ['', '', '双 杀', '三 杀', '四 杀', '五 杀', '六 杀', '七 杀', '八 杀', '九 杀', '十 杀'];
+var STREAK_EN  = ['', '', 'DOUBLE KILL', 'TRIPLE KILL', 'QUAD KILL', 'PENTA KILL', 'RAMPAGE', 'DOMINATING', 'UNSTOPPABLE', 'GODLIKE', 'LEGENDARY'];
+
+function isLocalTankId(id){
+  if(!G || id == null) return false;
+  for(var i=0;i<G.tanks.length;i++) if(G.tanks[i].id === id) return !!G.tanks[i].isLocal;
+  return false;
+}
+/* 记一次击杀，返回这一杀的连杀级数（1 = 断过，从 1 重新算） */
+function streakBump(t){
+  if(!t) return 0;
+  var now = performance.now();
+  t.streak = (now - (t.streakAt || -1e9) <= STREAK_WIN) ? ((t.streak || 0) + 1) : 1;
+  t.streakAt = now;
+  if(t.streak >= 2) streakShow(t, t.streak);
+  return t.streak;
+}
+function streakShow(t, n){
+  if(!t || !t.isLocal) return;            // 别人的连杀只走击杀条徽章，不抢我屏幕
+  var el = document.getElementById('streakTip');
+  if(!el) return;
+  el.innerHTML = (STREAK_TXT[n] || ('连杀 ×' + n)) +
+                 '<b>' + (STREAK_EN[n] || ('KILL ×' + n)) + '</b>';
+  el.style.fontSize = Math.min(30 + (n - 2) * 4, 44) + 'px';
+  el.classList.remove('on', 'hot');
+  void el.offsetWidth;                    // 强制回流，动画才能重播
+  if(n >= 5) el.classList.add('hot');
+  el.classList.add('on');
+}
+/* 上扬音阶：双杀 2 音、三杀 3 音、四杀 4 音；5 杀及以上交给 unbelieVable 原声 */
+function sfxStreak(n){
+  audioInit();
+  if(!SFX.ctx || !SFX.on) return;
+  if(n >= 5) return;
+  var cnt = Math.max(2, Math.min(4, n));
+  for(var i=0;i<cnt;i++){
+    var f = 620 * Math.pow(1.26, i);
+    aTone(f, 0.20, 'triangle', 0.16, f * 1.5, i * 0.07, 0, 0.12, 0.004);
+  }
+  aNoise(0.16, 0.07, 4800, 0.01, 2.4, 0, 'highpass', 0.06);
+}
+var _edgeT = 0;
+function edgeFlash(kind){
+  var e = document.getElementById('fxEdge');
+  if(!e) return;
+  e.className = '';
+  void e.offsetWidth;
+  e.className = kind;
+  clearTimeout(_edgeT);
+  _edgeT = setTimeout(function(){ e.className = ''; }, kind === 'kill' ? 190 : 110);
+}
+function hitRing(x, y, color, big){
+  if(!G) return;
+  if(!G.rings) G.rings = [];
+  if(G.rings.length > 24) G.rings.shift();
+  var L = big ? 0.36 : 0.24;
+  G.rings.push({ x:x, y:y, life:L, max:L, color:color, w: big ? 3.2 : 2.0 });
+}
+
+function killFeedAdd(kT, vT, streak){
   var box = document.getElementById('killfeed');
   if(!box) return;
   var kn = kT ? tName(kT) : '环境';
@@ -1892,16 +2001,17 @@ function killFeedAdd(kT, vT){
   };
   d.innerHTML = '<span class="kbar" style="background:' + kc + '"></span>' + teamTag(kT) +
                 '<b style="color:' + kcol + '">' + esc(kn) + '</b>' + youTag(kT, kcol) + icon + teamTag(vT) +
-                '<span class="vic" style="color:' + vcol + '">' + esc(vtxt) + '</span>' + youTag(vT, vcol);
+                '<span class="vic" style="color:' + vcol + '">' + esc(vtxt) + '</span>' + youTag(vT, vcol) +
+                ((streak >= 2) ? '<i class="kst">' + (STREAK_TXT[streak] || ('×' + streak)).replace(/\s/g, '') + '</i>' : '');
   box.insertBefore(d, box.firstChild);
   requestAnimationFrame(function(){ d.classList.add('show'); });
   /* 不设定时消失：本局一直显示，下一局开始时由 newRound() 清空 */
   while(box.children.length > KF_MAX) box.removeChild(box.lastChild);
 }
-function onKillEvent(fromId, victimId){
+function onKillEvent(fromId, victimId, streak){
   var k = fromId ? findTank(fromId) : null;
   var v = findTank(victimId);
-  killFeedAdd(k, v);
+  killFeedAdd(k, v, streak);
   if(mode === 'net' && NET.role === 'host'){
     try{ netSend({ t:'kill', k: fromId || 0, v: victimId }); }catch(e){}
   }
@@ -2117,27 +2227,42 @@ function damage(t, from){
   G.flash = 1;
   G.shake = Math.min(G.shake + 2.2, 5);
   burst(t.x, t.y, 10, t.color);
+  /* 命中反馈：我打中了别人（不是自己挨打、也不是打队友）→ 目标身上扩散白环 + 边缘暖金闪 */
+  var _byMe = !!(from != null && isLocalTankId(from) && !t.isLocal);
+  if(_byMe){ hitRing(t.x, t.y, '#fff0c8', false); edgeFlash('hit'); }
   if(t.isLocal) sfxHit(0); else sfxHitFoe(panOf(t), attOf(t));
   if(t.hp <= 0){
     t.alive = false;
+    t.streak = 0;                      /* 连杀被终结：死了就断 */
+
     t.deaths = (t.deaths || 0) + 1;
     /* 阵亡瞬间：这辆车已经打出去、还在飞的炮弹一并作废 —— 死了就不会再伤到别人。
        只打标记不直接 splice，避免打乱正在遍历 G.bullets 的循环；物理循环会把 dead 的弹清掉。 */
     for(var _bi=0; _bi<G.bullets.length; _bi++){
       if(G.bullets[_bi].owner === t.id) G.bullets[_bi].dead = true;
     }
-    onKillEvent(from, t.id);
+    /* 先找击杀者、结算连杀级数（4 秒内连杀才累加），再把级数一起交给击杀播报 */
+    var _kn = null;
+    if(from != null){
+      for(var _ki=0;_ki<G.tanks.length;_ki++) if(G.tanks[_ki].id === from){ _kn = G.tanks[_ki]; break; }
+    }
+    var _sn = _kn ? streakBump(_kn) : 0;
+    onKillEvent(from, t.id, _sn);
     burst(t.x, t.y, 36, '#ffd479');
     burst(t.x, t.y, 18, t.color);
     sfxBoom(panOf(t), attOf(t));
-    if(from){
-      for(var i=0;i<G.tanks.length;i++) if(G.tanks[i].id === from){
-        G.tanks[i].kills++;
-        /* 一局内自己一个人打掉 5 辆（或以上）→ unbelievable，每局只响一次 */
-        if(G.tanks[i].isLocal && G.tanks[i].kills >= 5 && !G.ubiDone){
-          G.ubiDone = 1;
-          sfxUnbelievable();
-        }
+    if(_kn){
+      _kn.kills++;
+      /* 我打爆的：金色大光环 + 白闪 + 连杀音（5 杀起由 unbelievable 原声接管） */
+      if(_kn.isLocal){
+        hitRing(t.x, t.y, '#ffd479', true);
+        edgeFlash('kill');
+        sfxStreak(_sn);
+      }
+      /* 一局内自己一个人打掉 5 辆（或以上）→ unbelievable，每局只响一次 */
+      if(_kn.isLocal && _kn.kills >= 5 && !G.ubiDone){
+        G.ubiDone = 1;
+        sfxUnbelievable();
       }
     }
     checkOver();
@@ -5922,6 +6047,12 @@ function step(dt){
     pt.life -= dt;
     if(pt.life <= 0) G.parts.splice(p,1);
   }
+  if(G.rings){
+    for(var _ri=G.rings.length-1; _ri>=0; _ri--){
+      G.rings[_ri].life -= dt;
+      if(G.rings[_ri].life <= 0) G.rings.splice(_ri,1);
+    }
+  }
 }
 
 function loop(ts){
@@ -6325,6 +6456,21 @@ function render(){
     ctx.fill();
   }
   ctx.globalAlpha = 1;
+
+  /* 命中 / 击杀光环：从命中点向外扩散的一圈，打中的那一瞬间给眼睛一个确认 */
+  if(G.rings && G.rings.length){
+    for(var _gi=0;_gi<G.rings.length;_gi++){
+      var _rg = G.rings[_gi];
+      var _ra = Math.max(0, _rg.life / _rg.max);          // 1 → 0
+      ctx.globalAlpha = _ra * 0.85;
+      ctx.strokeStyle = _rg.color;
+      ctx.lineWidth = Math.max(1, _rg.w * (0.35 + _ra * 0.65));
+      ctx.beginPath();
+      ctx.arc(wx(_rg.x), wy(_rg.y), Math.max(2, (0.14 + (1 - _ra) * 0.9) * s), 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
 
   // 坦克
   SPEC_HUD = specHudOn();          // 阵亡 / 观战 → 血条弹量显示全场（每帧算一次，别在每台车里循环）
@@ -7407,6 +7553,12 @@ function updateHUD(){
     }
     return;
   }
+  /* 残血警示：只剩最后一格血、且还在局内 → 画面边缘红色呼吸（每帧都在跑，先按状态切换，别重复写 class） */
+  var _lw = document.getElementById('lowHp');
+  if(_lw){
+    var _lowOn = !!(t1.alive && t1.hp <= 1 && running && !G.over);
+    if(_lowOn !== _lw.classList.contains('on')) _lw.classList.toggle('on', _lowOn);
+  }
   var s = hearts(t1) + '|' + t1.kills + '|' + ammoText(t1) + '#';
   if(t2) s += hearts(t2) + '|' + t2.kills + '|' + ammoText(t2);
   if(s === hudCache) return;
@@ -7460,16 +7612,18 @@ document.getElementById('flipBtn').addEventListener('click', function(e){
 });
 
 /* ---------- 个人设置（只影响自己） ---------- */
-var US = { sens:1, shake: 0, assist:1 };   // 震屏默认关（设置里能开回来）
+/* 震屏默认给 0.45：命中/挨打/击杀都靠它加重量感（v1226i 前是 0 = 完全关，反馈全靠眼睛）。
+   老存档里玩家自己设过就照旧用他的值；设置面板里仍可拉到 0 关掉。 */
+var US = { sens:1, shake: 0.45, assist:1 };
 function loadUser(){
   try{
     var o = JSON.parse(localStorage.getItem('tank_m1_user') || '{}');
-    if(o && o.v === 4){ US.sens = o.sens != null ? o.sens : 1; US.shake = o.shake != null ? o.shake : 0; US.assist = o.assist != null ? o.assist : 1; }
-    /* v3 及更早：一次性全部回到默认（灵敏度 1.0 / 震屏关 / 瞄准辅助开），之后自己改的照常记住 */
-    if(!o || o.v !== 4){ try{ localStorage.setItem('tank_m1_user', JSON.stringify({v:4, sens:US.sens, shake:US.shake, assist:US.assist})); }catch(e){} }
+    if(o && (o.v === 4 || o.v === 5)){ US.sens = o.sens != null ? o.sens : 1; US.shake = o.shake != null ? o.shake : 0.45; US.assist = o.assist != null ? o.assist : 1; }
+    /* v3 及更早：一次性回到默认（灵敏度 1.0 / 震屏 0.45 / 瞄准辅助开），之后自己改的照常记住 */
+    if(!o || (o.v !== 4 && o.v !== 5)){ try{ localStorage.setItem('tank_m1_user', JSON.stringify({v:5, sens:US.sens, shake:US.shake, assist:US.assist})); }catch(e){} }
   }catch(e){}
 }
-function saveUser(){ try{ localStorage.setItem('tank_m1_user', JSON.stringify({v:4, sens:US.sens, shake:US.shake, assist:US.assist})); }catch(e){} }
+function saveUser(){ try{ localStorage.setItem('tank_m1_user', JSON.stringify({v:5, sens:US.sens, shake:US.shake, assist:US.assist})); }catch(e){} }
 loadUser();
 
 /* ---------- 设置面板 ---------- */
@@ -7990,10 +8144,6 @@ window.__tank = {
     t.alive = false; t.hp = 0;
     checkOver();
     return 'ok';
-  },
-  tanks: function(){
-    if(!G) return [];
-    return G.tanks.map(function(t){ return { id:t.id, x:+t.x.toFixed(1), y:+t.y.toFixed(1), tm:t.team, bot:!!t.bot, col:t.color, alive:!!t.alive }; });
   },
   perf: function(on){
     if(on !== undefined){ PERF.on = !!on; var b = document.getElementById('perfBadge'); if(b) b.classList.toggle('hide', !PERF.on); }
