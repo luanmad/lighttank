@@ -2,9 +2,12 @@
 # lighttank 升级 / 打补丁脚本
 #
 # 用法（在服务器上，root 或能 sudo 的账号）：
-#   sudo ./deploy/update.sh /root/lighttank-v1.0.1.tar.gz
+#   sudo ./deploy/update.sh                          # 自动用 /tmp 里最新的 lighttank-*.tar.gz
+#   sudo ./deploy/update.sh /tmp/lighttank-v1.0.1.tar.gz
 #   sudo ./deploy/update.sh --rollback              # 回滚到上一次备份
 #   sudo ./deploy/update.sh --check                 # 只做体检，不改文件
+#
+# 上传的包一般就丢在 /tmp（scp xxx.tar.gz user@host:/tmp/），不带参数时脚本会自己找。
 #
 # 做什么：
 #   1. 解包 → 校验 index.html 完整性并读出里面的版本号
@@ -170,6 +173,16 @@ do_update() {
 case "${1:-}" in
   --check)   need_root; check_env; c_info "体检："; health && c_ok "一切正常" || die "有问题（见上）" ;;
   --rollback) do_rollback ;;
-  "")        echo "用法: $0 <lighttank-vX.Y.Z.tar.gz> | --check | --rollback"; exit 1 ;;
+  "")
+    # 没带参数：默认用 /tmp 里最新的安装包（上传的包一般放这里）
+    pkg=$(ls -1t /tmp/lighttank-*.tar.gz 2>/dev/null | head -1 || true)
+    if [ -z "$pkg" ]; then
+      echo "用法: $0 [安装包路径] | --check | --rollback"
+      echo "     不带参数时会在 /tmp 里找最新的 lighttank-*.tar.gz"
+      exit 1
+    fi
+    c_info "使用 /tmp 里最新的包：$pkg"
+    do_update "$pkg"
+    ;;
   *)         do_update "$1" ;;
 esac

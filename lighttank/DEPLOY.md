@@ -438,8 +438,12 @@ cd /opt/app/games/lighttank
 # ① 先体检现有环境（服务起没起、WS 通不通、跑的是哪版）
 sudo ./deploy/update.sh --check
 
-# ② 把新包传到服务器（scp 或直接 wget 你收到的链接），然后
-sudo ./deploy/update.sh /root/lighttank-v1.0.1.tar.gz
+# ② 把新包上传到 /tmp（在你自己的电脑上执行）
+#    scp lighttank-v1.0.1.tar.gz 你的账号@服务器IP:/tmp/
+#    或者在服务器上 wget 你收到的下载链接 -O /tmp/lighttank-v1.0.1.tar.gz
+#    然后：
+sudo ./deploy/update.sh                  # 不带参数 = 自动用 /tmp 里最新的 lighttank-*.tar.gz
+sudo ./deploy/update.sh /tmp/lighttank-v1.0.1.tar.gz   # 想指定某一个就这样写
 
 # ③ 出问题回滚（回到 backups/ 里最近一次的 index.html）
 sudo ./deploy/update.sh --rollback
@@ -462,13 +466,15 @@ sudo ./deploy/update.sh --rollback
 - 脚本**只管 `index.html` 和 `server.py`**。包里 `deploy/` 下的 systemd / nginx 配置如果这个版本有改动，
   脚本不会自动覆盖你线上的配置——先 `diff` 看一眼再决定要不要换，生产配置不该被静默替换。
 - 第一次用这个脚本时，把包里的 `deploy/update.sh` 拷到安装目录（`sudo install -m 755 deploy/update.sh /opt/app/games/lighttank/deploy/`），
-  以后就 `cd /opt/app/games/lighttank && sudo ./deploy/update.sh <包>` 直接用。
+  以后就 `cd /opt/app/games/lighttank && sudo ./deploy/update.sh` 直接用（自动读 `/tmp`）。
+- `/tmp` 在多数发行版里重启会被清空，升级完把包删掉即可，`backups/` 里的历史版本才是回滚依据：
+  `rm -f /tmp/lighttank-*.tar.gz`。
 
 ### 14.2 手工升级（不想用脚本 / 想自己控制）
 
 ```bash
 set -e
-cd /tmp && rm -rf ltnew && mkdir ltnew && tar -xzf /root/lighttank-v1.0.1.tar.gz -C ltnew
+cd /tmp && rm -rf ltnew && mkdir ltnew && tar -xzf /tmp/lighttank-v1.0.1.tar.gz -C ltnew
 
 # 1) 备份
 sudo mkdir -p /opt/app/games/lighttank/backups
