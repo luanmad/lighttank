@@ -257,6 +257,10 @@
     font-variant-numeric:tabular-nums;letter-spacing:0;}
   .bdrow.me .brk{color:#8fd4ff;}
   .bdrow .sw{width:9px;height:9px;border-radius:50%;flex:0 0 auto;}
+  /* 榜单里代表"这辆车自己颜色"的小坦克图标（战绩榜 / 结算榜共用） */
+  .tki{flex:0 0 auto;display:block;}
+  .bdrow .tki{width:20px;height:20px;}
+  #resRank .tki{width:14px;height:14px;margin-right:5px;}
   .bdrow .bn{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#e2eefa;}
   .bdrow .bs{width:52px;text-align:right;color:#8fb0c8;font-variant-numeric:tabular-nums;}
   .bdrow .bk{color:#ffd166;font-weight:600;width:44px;text-align:right;}
@@ -266,7 +270,7 @@
   .bdt.on{color:#0a1219;background:#5fc0f0;border-color:#5fc0f0;font-weight:700;}
   .bdt.tm.on{background:#4fd2ff;border-color:#4fd2ff;}
   .bdt.tb.on{background:#ff7a3d;border-color:#ff7a3d;color:#1a0c05;}
-  .bdrow .tg{margin-left:4px;font-size:10px;padding:1px 5px;}
+  .bdrow .tg{margin-left:5px;font-size:10px;padding:1px 5px;}
   .bdhd{display:flex;gap:9px;font-size:10.5px;color:#7f95a9;letter-spacing:1px;padding:0 8px 4px;}
   .bdhd .bn{flex:1;}
   .bdhd .bs{width:52px;text-align:right;}
@@ -618,7 +622,7 @@
       <div class="bdt" data-tab="a">蓝队</div>
       <div class="bdt" data-tab="b">红队</div>
     </div>
-    <div class="bdhd"><span class="brk" style="width:15px;flex:0 0 auto;text-align:right">#</span><span class="sw" style="width:9px;visibility:hidden"></span><span class="bn">玩家</span><span class="bk">累计击杀</span><span class="bs">累计死亡</span></div>
+    <div class="bdhd"><span class="brk" style="width:15px;flex:0 0 auto;text-align:right">#</span><span class="sw" style="width:20px;height:20px;visibility:hidden"></span><span class="bn">玩家</span><span class="bk">累计击杀</span><span class="bs">累计死亡</span></div>
     <div id="boardBody"></div>
     <div class="sub" style="margin-top:10px;font-size:11px">点空白处 / TAB / 📊 关闭</div>
   </div>
@@ -659,7 +663,7 @@
 <div id="aimKnob"></div>
 <div id="fireHint">按住开火</div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc · v1225d</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc · v1225e</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -1892,6 +1896,17 @@ var boardOn = false, boardTimer = 0;
 /* 战绩榜：显示"全场累计"（击杀/死亡），一局打完不清零，只有开新一轮才归零 */
 /* 全场统计里的身份键：联机真人用 pid；单机 / 机器人没有 pid，用 id+名字兜底。
    以前局末提示只查 t.pid，单机（本地车没有 pid）时永远显示「你累计击倒 0 个」。 */
+/* 小坦克图标：俯视，车体+两条履带+炮管，整体染成这辆车自己的颜色 */
+function tankIcon(color, px){
+  var sz = px || 15;
+  return '<svg class="tki" width="' + sz + '" height="' + sz + '" viewBox="0 0 16 16">' +
+    '<rect x="0.7" y="2.6" width="3.4" height="12" rx="1.5" fill="' + color + '" opacity=".6"/>' +
+    '<rect x="11.9" y="2.6" width="3.4" height="12" rx="1.5" fill="' + color + '" opacity=".6"/>' +
+    '<rect x="3.6" y="3.4" width="8.8" height="10.4" rx="2" fill="' + color + '"/>' +
+    '<circle cx="8" cy="8.6" r="2.7" fill="rgba(0,0,0,.4)"/>' +
+    '<rect x="7.2" y="0" width="1.6" height="8.6" rx=".8" fill="' + color + '"/>' +
+    '</svg>';
+}
 function tankStatKey(t){
   if(!t) return '';
   return t.pid || ('b' + t.id + '|' + t.name);
@@ -1942,7 +1957,7 @@ function renderBoard(){
     var meTag = t.isLocal ? '<span class="kme">（我）</span>' : '';
     html += '<div class="bdrow' + (t.isLocal ? ' me' : '') + (t.alive ? '' : ' dead') + '">' +
       '<span class="brk">' + (i + 1) + '</span>' +
-      '<span class="sw" style="background:' + t.color + '"></span>' +
+      tankIcon(t.color, 20) +
       '<span class="bn">' + esc(tName(t)) + meTag + tmTag + (t.alive ? '' : ' <span style="color:#ff8a7a;font-size:10px">阵亡</span>') + '</span>' +
       '<span class="bk">' + r.kills + '</span>' +
       '<span class="bs">' + r.deaths + '</span></div>';
@@ -6558,7 +6573,8 @@ function showResult(){
       var tmTag2 = (gameMode === 'team' && (e2.team === 0 || e2.team === 1))
         ? '<i class="tg ' + (e2.team === 1 ? 'cb' : 'ca') + '">' + (e2.team === 1 ? '红' : '蓝') + '</i>' : '';
       var meTag2 = e2.local ? '<span class="kme">（我）</span>' : '';
-      html += '<div class="r' + (e2.local ? ' me' : '') + '"><span class="n">' + (shown) + '. ' + esc(e2.name) + meTag2 + tmTag2 + '</span>'
+      var e2col = (e2.team === 1) ? '#ffab8c' : (e2.team === 0 ? '#8fe4ff' : '#9fbdd4');
+      html += '<div class="r' + (e2.local ? ' me' : '') + '">' + tankIcon(e2col, 14) + '<span class="n">' + (shown) + '. ' + esc(e2.name) + meTag2 + tmTag2 + '</span>'
             + '<span class="k">' + e2.kills + '</span></div>';
     }
     $('resRank').innerHTML = html;
