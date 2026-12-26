@@ -1027,3 +1027,67 @@ sudo bash /opt/app/games/lighttank/deploy/update.sh /tmp/lighttank-v1.0.8.tar.gz
 ```
 
 纯前端改动（三份 html），`server.py` 未动。
+
+### 15.14 v1.0.9：战役重做为关卡制（专属地图 + 兵种 + Boss 关）
+
+v1.0.8 的战役是"分段人机对战"：同一张对战地图、敌人只有一种、只有数量递增，
+玩家策略从头到尾不变。v1.0.9 补上三样东西。
+
+#### 改动
+
+1. **三张战役专属地图**，不复用 `MAP_TEXT` 的 9 张对战图。
+   - 新增 `var CAMPAIGN_MAPS = { A:[...], B:[...], C:[...] }` 与 `buildCampMap(key)`，插在 `function buildMap(idx){` 之前。
+   - 与对战图的关键差异：**`buildCampMap` 不清 `SPAWNS/SPAWN_A/SPAWN_B` 周围**（战役不用这些出生点），其他建图逻辑（墙体类型、`G.grid`）与 `buildMap` 一致。
+   - 三张图的共同约束（生成脚本逐块加入 + 每次校验连通性，不连通就回滚）：
+     - 全图空格单连通（BFS 可达 = 空格总数）
+     - Boss 的 2×2 净空区 ≥ 30 格
+     - 左右出生区各 120+ 格
+   - 实测：A 空地 285 / Boss 区 156；B 309 / 204；C 329 / 243。
+2. **每车半径** `tankR(t)` / `tankMoveR(t)`（无 `t.r` 回落 `TANK_R` / `MOVE_R`），改 5 处：`canOccupy`（两车半径相加）、`moveTank` clamp、`fire` 出膛、`stepBullets` 受击、`drawTank` 视觉半径。
+3. **三种兵种** `CAMP_UNIT`：突击（3 血 ×1.25 速 ×0.85 射速）、重装（6 血 ×0.68 速 ×1.45 射速，`r=0.5`）、炮台（5 血 ×0.10 速 ×0.70 射速，`hold=1` 站桩 + 射程 18 格）。波次数据从数组改成 `{assault:N, heavy:M}` 对象。
+4. **Boss「铁壁」** `BOSS_DEF.ironwall`：24 血、`r=0.72`、`spdMul=0.62`，按剩余血量比例切三阶段（追击 / 游走三连发 / 冲锋+召唤卫兵），`bossInput` 独立 AI（含避墙斜切），`bossVolley` 绕过弹夹直接 push 弹，`bossSummon` 召 2 名卫兵。
+5. **Boss 血条** `#bossBar`（HTML 在 `#clockTop` 之后，属于 `#stage` 内跟着旋转舞台转），24 段，按 `b.hp` 点亮，`bossHudTick()` 每帧在 `updateHUD()` 之后调用。
+6. **三关数据** `CAM_LEVELS`，Boss 关流程：最后一波清完 → `bossPending=1` → 「最 后 的 补 给」三选一 → 选完 `campSpawnBoss()`。
+7. **Boss 外观**：`drawTank` 里 `if(t.boss)` 画四角装甲楔块 + 两根副炮 + 中央脉动红核，普通车走不到这段。
+
+#### 踩到的坑
+
+1. **Boss 出场 1.6 秒无敌，真实开炮打不掉血。** `makeTank` 默认 `shield:1600`，测试时第一发打中但被无敌吞掉。修法：`makeBoss` 里 `t.shield = 0`。
+2. **A 图第一版 195 格不连通。** 掩体 `rect(A,4,8,5,9)` 贴着 x=6 那个缺口，把入口堵死。改用"逐块加入 + 校验回滚"生成。
+3. **Boss 阵亡文案错写"倒在第 1 波"**，改成按 `CAM.bossOn` 分支。
+4. **Boss 打死后重试会重刷最后那波小兵**，改成 `bossOn` 直接 `campSpawnBoss()`。
+5. **`campCheck` 要优先判 Boss**：只要场上还有 Boss，就不去数小兵，否则阶段 3 召唤的卫兵会顶掉"等 Boss"的判定。
+
+#### 实测（Chromium / Playwright）
+
+| 项 | 结果 |
+|---|---|
+| 选关页三关 | `1-1 接 敌 / 1-2 废 墟 / 1-3 要 塞` — **PASS** |
+| 1-1 / 1-2 全流程 | 两波 → 三选一 → 通关，评级存档写 `{"1-2":"S"}` — **PASS** |
+| 1-2 兵种 | `assault:hp3:r0.42 ×2 + heavy:hp6:r0.5` — **PASS** |
+| Boss 出场 | `{hp:24, max:24, r:0.72, phase:1}`，血条 24 段 100% — **PASS** |
+| Boss 阶段切换 | hp 15 → phase2；hp 6 → phase3 — **PASS** |
+| 齐射弹数 | 阶段 1 = 1 发，阶段 2 = 3 发 — **PASS** |
+| 阶段 3 召唤 | 正好 2 名卫兵（id 960/961，hp2） — **PASS** |
+| 真实开炮打 Boss | 冻结 Boss 位置连打 5 发，hp 24→19，5/5 全中 — **PASS** |
+| 阵亡文案 | 「1-3 要 塞 · 倒在「铁 壁」手上 · 重试会从 Boss 重新开始」 — **PASS** |
+| 重试直接打 Boss | `{boss hp24, others:0}` — **PASS** |
+| 杀 Boss 结算 | 「1-3 要 塞 · 评级 S」，血条自动隐藏 — **PASS** |
+| 手机 375×812 | 选关 / Boss 战 / 血条（旋转后落横屏顶部中央 308×28）/ 无 pageerror — **PASS** |
+| PVP 回归 | 普通车外观无装甲块/副炮/红核、HUD「全场剩余」、无 Boss 条、开火正常 — **PASS** |
+| 语法 | 三段 `<script>` 合并 `node --check` 通过 — **PASS** |
+
+#### 没验证到的部分
+
+1. **真机（iPhone Safari / 安卓）没验收。** 只在 Chromium 里模拟 iPhone UA + touch。
+2. **Boss 血量 24 与兵种数值没经真人试玩。** 理论最短纯输出约 20 秒（受击 600ms 无敌 + 换弹），实战含走位躲避估计 40~60 秒；这三个数是拍出来的，需要真人打一轮再调。
+3. **没有地形式目标。** 守点 / 破坏 / 突围没做，"赢"仍然是杀光。
+4. **只有 3 关 1 个 Boss。** 元进度解锁、多人合作闯关没做。
+
+#### 升级
+
+```bash
+sudo bash /opt/app/games/lighttank/deploy/update.sh /tmp/lighttank-v1.0.9.tar.gz
+```
+
+纯前端改动（三份 html），`server.py` 未动。

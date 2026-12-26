@@ -682,12 +682,28 @@
   .pickCard i{display:block;font-size:11px;color:#a9c8dc;font-style:normal;line-height:1.5;}
   @media (max-width:380px){ .pickCard{padding:14px 7px;} .pickCard b{font-size:12.5px;} }
   #campRes .campWrap{max-height:none;}
+
+  /* Boss 血条：挂 fixed 但用的是和 #clockTop 同一套"横屏视角正上方"锚点，
+     比 #clockTop 低一行（clockTop 显示关卡波次，这里显示 Boss 剩余血量）。
+     分段条：每段 1 点血，打掉一段会变暗，玩家能数出还剩几炮。 */
+  #bossBar{position:fixed;left:50%;top:34px;transform:translateX(-50%);z-index:22;
+    display:flex;align-items:center;gap:8px;padding:5px 10px 6px;border-radius:9px;
+    background:rgba(22,8,8,.86);border:1px solid rgba(255,110,80,.42);
+    box-shadow:0 4px 16px rgba(0,0,0,.5);white-space:nowrap;}
+  #bossBar.hide{display:none;}
+  #bossBar b{font-size:11px;letter-spacing:2px;color:#ffb6a2;}
+  #bossBar .bwrap{display:flex;gap:2px;}
+  #bossBar .bwrap i{display:block;width:7px;height:10px;border-radius:1.5px;
+    background:#ff5a3c;box-shadow:0 0 5px rgba(255,90,60,.75);}
+  #bossBar .bwrap i.off{background:rgba(255,255,255,.13);box-shadow:none;}
+  #bossBar em{font-style:normal;font-size:10px;color:#ffd0c4;font-variant-numeric:tabular-nums;}
 </style>
 </head>
 <body>
 <div id="stage">
 <canvas id="cv"></canvas>
 <div id="clockTop" class="hide"><b id="clockVal">05:00</b><i>全场剩余</i></div>
+<div id="bossBar" class="hide"><b id="bossNm">铁 壁</b><div class="bwrap" id="bossSegs"></div><em id="bossPct">100%</em></div>
 <div id="flipBtn" title="翻转方向">⇄</div>
 
 <div id="hud">
@@ -789,7 +805,7 @@
 <div id="aimKnob"></div>
 <div id="fireHint">按住开火</div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.8</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.9</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -1191,6 +1207,38 @@ var MAP_TEXT = [
   ['=====================','=...................=','=..##.....=.....##..=','=..##...........##..=','=...................=','=...===.......===...=','=...................=','=..#.............#..=','=...................=','=.....=.......=.....=','=...................=','=.....=.......=.....=','=...................=','=..#.............#..=','=...................=','=...===.......===...=','=...................=','=..##...........##..=','=..##.....=.....##..=','=...................=','====================='],
 ];
 
+
+/* =========================================================
+   战役专用地图（与对战那 9 张完全独立）
+   ---------------------------------------------------------
+   为什么不复用 MAP_TEXT：那 9 张是给「两队对冲」调的 —— 出生区左右对称、
+   中间开阔、掩体为对枪节奏服务。闯关要的是另一套东西：
+     · 玩家只有一个人，敌人是分波从一侧压上来 → 要有推进路线和咽喉
+     · Boss 体积大（半径 0.72）→ 需要 2 格以上的通道和一块开阔战场
+     · 玩家要吃补给、要绕后 → 掩体必须是"可绕"的，不能是走廊
+   所以这里另开一套 CAMPAIGN_MAPS，字符规则和 buildMap 一致
+   （# 砖墙 / = 钢墙 / . 空地），但生成时不碰 MAP_TEXT、也不清 SPAWNS。
+   三张图都用脚本校验过：全图空地单连通、Boss 的 2x2 净空区域 ≥ 30 格、
+   左右出生区各有 120+ 格空地。
+   ========================================================= */
+var CAMPAIGN_MAPS = {
+  A: ['=====================','=.....#....#...#....=','=.....#....###.#.##.=','=..##.#.##.###.#.##.=','=..##.#.##.#...#....=','=.....#....#...#....=','=..........#...#....=','=..........#...#....=','=..........#........=','=.....#....#........=','=.....#....#........=','=.....#........#....=','=.....#........#....=','=.....#........#....=','=.....#....#...#....=','=.....#.##.#...#....=','=.##..#.##.#...#.##.=','=.##..#....#...#.##.=','=.....#....#...#....=','=.....#....#...#....=','====================='],
+  B: ['=====================','=.........#.........=','=.........#.........=','=...####..#..####...=','=...#.....#.....#...=','=...#.....#.....#...=','=...#....##.....#...=','=...............#...=','=.##..........#.....=','=.....#...#...#.....=','=.....#...#.........=','=.....##..#......##.=','=......#..#.........=','=......#.....#......=','=...####.....#......=','=..........###......=','=............#......=','=............####...=','=...................=','=...................=','====================='],
+  C: ['=====================','=...................=','=........###........=','=...................=','=...##..............=','=...#...............=','=.....##.....##.....=','=.....#.......#.....=','=...................=','=.#...............#.=','=.#...............#.=','=.#...............#.=','=...................=','=.....##.....##.....=','=.....##.....##.....=','=..............##...=','=...............#...=','=...................=','=........###........=','=...................=','====================='],
+};
+function buildCampMap(key){
+  var rows = CAMPAIGN_MAPS[key] || CAMPAIGN_MAPS.A, g = [], i, j, ch;
+  for(i=0;i<N;i++){
+    g[i] = [];
+    var r = rows[i] || '';
+    for(j=0;j<N;j++){
+      ch = r.charAt(j);
+      g[i][j] = (ch === '#') ? 1 : (ch === '=' ? 2 : 0);
+    }
+  }
+  return g;
+}
+
 function buildMap(idx){
   var m = (idx|0);
   if(!(m >= 0 && m < MAP_TEXT.length)) m = 0;
@@ -1513,7 +1561,7 @@ function newRound(){
   NET.shadow = false; NET.shadowAt = 0;       // 新一局重新等房主的数据
   // 每局按规则里的地图重新铺一次（联机双方用同一份规则 → 同一张图）
   // 战役模式走关卡自己的图，不去改用户的 P.map（那是 PVP 的持久设置）
-  MAP = buildMap((mode === 'campaign' && CAM) ? CAM.map : P.map);
+  MAP = (mode === 'campaign' && CAM) ? buildCampMap(CAM.map) : buildMap(P.map);
   /* 静态层（地板/网格/墙）是整块缓存，key 是「缩放|mapVer」。
      以前换图 / 上一局砖墙被打碎后重建 MAP，这里没让 mapVer 变 → 画面上还是上一局那张图
      （甚至是上局打出来的洞），坦克却按新图出生，看着就是"人出来了墙没好"。 */
@@ -1572,7 +1620,9 @@ function newRound(){
     _hero.dmgUp = (CAM.up.dmgN || 0);
     _hero.spdMul = (CAM.up.spdMul || 1);
     G.tanks.push(_hero);
-    campSpawnWave(Math.max(1, CAM.wave || 1));
+    /* 已经打到 Boss：重试直接从 Boss 开打，别让玩家再清一遍小兵 */
+    if(CAM.bossOn) campSpawnBoss();
+    else campSpawnWave(Math.max(1, CAM.wave || 1));
   } else if(mode === 'bot'){
     if(gameMode === 'team'){
       var i2, sp2;
@@ -2031,12 +2081,18 @@ function pulseFire(x,y){
    都仍然在对方身上 → 两台车同时被判定非法 → 谁也动不了，只能等子弹把自己打死。
    现在改成：只有在「比现在更靠近」时才禁止，朝远离对方的方向走一律放行。
    这样贴住的两台车自己就能分开，不用额外做物理。 */
+/* 每台车自己的半径：普通车没有 r 字段，全部回落到常量 → PVP 行为一点不变。
+   只有战役 Boss 会带 r，靠这三个函数把"大一号"贯彻到移动、受击、绘制三处。 */
+function tankR(t){ return (t && t.r) ? t.r : TANK_R; }
+function tankMoveR(t){ return (t && t.r) ? Math.max(MOVE_R, t.r * 0.9) : MOVE_R; }
 function canOccupy(t, x, y){
-  if(hitMap(x,y,MOVE_R)) return false;
-  var minD = MOVE_R*2 - 0.02, minD2 = minD*minD;
+  var mr = tankMoveR(t);
+  if(hitMap(x,y,mr)) return false;
   for(var i=0;i<G.tanks.length;i++){
     var o = G.tanks[i];
     if(o === t || !o.alive) continue;
+    /* 各按各自半径求和：Boss 挤不进小车里去 */
+    var minD = mr + tankMoveR(o) - 0.02, minD2 = minD*minD;
     var dx = o.x-x, dy = o.y-y;
     var dn2 = dx*dx + dy*dy;
     if(dn2 >= minD2) continue;
@@ -2203,8 +2259,9 @@ function moveTank(t, dt, aimVec, aimAng){
     }
   }
 
-  t.x = clamp(t.x, MOVE_R+0.02, N-MOVE_R-0.02);
-  t.y = clamp(t.y, MOVE_R+0.02, N-MOVE_R-0.02);
+  var _mr2 = tankMoveR(t);
+  t.x = clamp(t.x, _mr2+0.02, N-_mr2-0.02);
+  t.y = clamp(t.y, _mr2+0.02, N-_mr2-0.02);
 }
 
 function reloadTank(t){
@@ -2221,7 +2278,7 @@ function fire(t){
   for(var i=0;i<G.bullets.length;i++) if(G.bullets[i].owner === t.id) mine++;
   if(mine >= P.ammo) return;          // 同屏在飞上限 = 弹夹容量，别让 5 发弹夹被 3 发上限卡住
   t.ammo--;
-  t.cd = P.cooldown;
+  t.cd = P.cooldown * (t.coolMul || 1);
   var _meF = null;
   for(var _fi=0; _fi<G.tanks.length; _fi++) if(G.tanks[_fi].isLocal){ _meF = G.tanks[_fi]; break; }
   var _d = _meF ? Math.hypot(t.x - _meF.x, t.y - _meF.y) : 0;
@@ -2230,8 +2287,8 @@ function fire(t){
   if(t.ammo <= 0) t.reload = P.reload;         // 打空 → 自动换弹（CS 一样）
   var sp = P.bspeed;
   // 贴墙开火时炮口可能在墙里，退回到不重叠的位置，避免一出生就乱弹
-  var d = TANK_R + 0.2;
-  while(d > MOVE_R && bulletBlocked(t.x + Math.cos(t.aim)*d, t.y + Math.sin(t.aim)*d)){
+  var d = tankR(t) + 0.2;
+  while(d > tankMoveR(t) && bulletBlocked(t.x + Math.cos(t.aim)*d, t.y + Math.sin(t.aim)*d)){
     d -= 0.04;
   }
   var ox = t.x + Math.cos(t.aim) * d;
@@ -3024,7 +3081,7 @@ function stepBullets(dt){
            延迟补偿：远端真人射出的子弹，目标车按他当年看到的画面位置来判（LAG_SNAP 是回滚快照）。
            以前靠把半径放宽 45% 硬凑，方向感很好但会凭空判中；现在改回精确半径 + 位置回滚。 */
         var _isRemoteShot = !!(ownTk && !ownTk.isLocal && !ownTk.bot);
-        var _rr = (TANK_R + 0.1) * (_isRemoteShot && !LAG_SNAP ? 1.3 : 1.0);
+        var _rr = (tankR(tk) + 0.1) * (_isRemoteShot && !LAG_SNAP ? 1.3 : 1.0);
         var _tx = tk.x, _ty = tk.y;
         if(_isRemoteShot && LAG_SNAP && tk !== ownTk && LAG_SNAP[tk.id]){
           _tx = LAG_SNAP[tk.id][0]; _ty = LAG_SNAP[tk.id][1];
@@ -3073,6 +3130,14 @@ function botInput(t, dt){
     if(od < best){ best = od; foe = o; }
   }
   if(!foe) return {x:0,y:0,fire:false};
+  /* 炮台型（战役专用 t.hold）：不移动，只转头瞄准，射程比别人远。
+     放在这里返回，后面的追击/绕墙/躲弹全部跳过 —— 它是关卡里的"火力点"，
+     作用是把玩家从一个掩体后面赶出来，而不是自己冲上来。 */
+  if(t.hold){
+    var hAng = Math.atan2(foe.y - t.y, foe.x - t.x);
+    var hD = Math.sqrt((foe.x-t.x)*(foe.x-t.x) + (foe.y-t.y)*(foe.y-t.y));
+    return { x:0, y:0, fire: (los(t.x,t.y,foe.x,foe.y) && hD < 18), aimAng: hAng };
+  }
 
   t.think -= dt;
   var want = {x:0, y:0};
@@ -6923,6 +6988,7 @@ function step(dt){
     var t = G.tanks[i];
     if(!t.alive) continue;
     if(t.cd > 0) t.cd -= dt*1000;
+    if(t.bossCd > 0) t.bossCd -= dt*1000;      /* Boss 的开火节奏独立于 P.cooldown */
     if(t.shield > 0) t.shield -= dt*1000;
     if(t.spd > 0) t.spd = Math.max(0, t.spd - dt*1000);   /* 增速 buff 剩余毫秒 */
     if(t.recoil > 0) t.recoil = Math.max(0, t.recoil - dt*7);
@@ -6950,7 +7016,12 @@ function step(dt){
         t.lx = t.x; t.ly = t.y; t.stuckT = 0;
       }
       t.aiT = (t.aiT || 0) - dt;
-      if(!t.aiCache || t.aiT <= 0){ t.aiCache = botInput(t, 0.06); t.aiT = 0.06; }
+      if(!t.aiCache || t.aiT <= 0){
+        /* Boss 的走位/开火是独立一套（追击→游走→冲锋三段），不进通用 botInput：
+           通用 AI 只认识"追最近的人 + 对准就开火"，做不出扇形齐射和阶段切换 */
+        t.aiCache = t.boss ? bossInput(t, 0.06) : botInput(t, 0.06);
+        t.aiT = 0.06;
+      }
       inp = t.aiCache;
     }
     else if(mode === 'net') inp = netInputFor(t);
@@ -7056,6 +7127,7 @@ function loop(ts){
   lockPanel();                 // 对局一开就锁全局规则，结算后自动放开
   if(running && WAKE.want && !WAKE.lock && WAKE.supported && !paused) wakeOn();
   updateHUD();
+  bossHudTick();
   /* 菜单/房间/大厅时战场被盖住了，没必要每帧重画整个战场（手机发热、掉帧的主因之一） */
   var needDraw = !!(G && (mode === 'bot' || mode === 'duo' || mode === 'net' || mode === 'campaign'));
   var roomCovered = (mode === 'menu') || (!SPECT.on && !$('net').classList.contains('hide'));
@@ -7073,8 +7145,15 @@ function loop(ts){
         if(G.tanks[_ci].isLocal) _heroC = G.tanks[_ci];
         else if(G.tanks[_ci].alive) _foesN++;
       }
-      clockVal.textContent = CAM.level.id + ' · 第 ' + CAM.wave + '/' + CAM.waves + ' 波';
-      if(clockSub) clockSub.textContent = (_heroC && !_heroC.alive) ? '已阵亡' : ('剩 ' + _foesN + ' 辆');
+      var _bss = campBoss();
+      if(_bss && _bss.alive){
+        clockVal.textContent = CAM.level.id + ' · B O S S';
+        if(clockSub) clockSub.textContent = (_heroC && !_heroC.alive) ? '已阵亡'
+          : ('装甲 ' + Math.max(0, _bss.hp) + '/' + (_bss.hpMax || 1) + ' · 第 ' + (_bss.phase || 1) + ' 阶段');
+      } else {
+        clockVal.textContent = CAM.level.id + ' · 第 ' + CAM.wave + '/' + CAM.waves + ' 波';
+        if(clockSub) clockSub.textContent = (_heroC && !_heroC.alive) ? '已阵亡' : ('剩 ' + _foesN + ' 辆');
+      }
       clockBox.classList.add('camp');
       clockBox.classList.remove('hide');
       clockBox.classList.remove('warn');
@@ -7096,7 +7175,9 @@ function loop(ts){
   }
   var sb = document.getElementById('sbTime');
   if(sb) sb.textContent = (mode === 'campaign' && CAM)
-    ? ('战役 ' + CAM.level.id + ' · 第 ' + CAM.wave + '/' + CAM.waves + ' 波')
+    ? (campBoss() && campBoss().alive
+        ? ('战役 ' + CAM.level.id + ' · BOSS')
+        : ('战役 ' + CAM.level.id + ' · 第 ' + CAM.wave + '/' + CAM.waves + ' 波'))
     : ('全场 ' + fmtClock(SESSION.active ? Math.max(0, SESSION.left) : sessionTotal()));
   requestAnimationFrame(loop);
 }
@@ -7637,7 +7718,18 @@ function drawTank(t, s){
   /* 实测用：记下"这一帧屏幕上到底是按哪个坐标画的"，联机对齐与否以它为准（t.x/y 会被延迟层临时改写） */
   t._dx = t.x; t._dy = t.y;
   var cx = wx(t.x), cy = wy(t.y);
-  var r = TANK_R * s * 1.22;
+  var r = tankR(t) * s * 1.22;
+  /* Boss：外圈脉动红环，阶段越高脉动越快，玩家一眼能看出"这玩意儿在发怒" */
+  if(t.boss){
+    var _bt = (typeof performance !== 'undefined' ? performance.now() : 0) / 1000;
+    var _bph = t.phase || 1;
+    var _bp = 1 + Math.sin(_bt * (3.4 + _bph * 1.6)) * 0.045;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,86,60,' + (0.26 + 0.16 * _bph).toFixed(2) + ')';
+    ctx.lineWidth = Math.max(2, r * 0.13);
+    ctx.beginPath(); ctx.arc(cx, cy, r * 1.32 * _bp, 0, Math.PI*2); ctx.stroke();
+    ctx.restore();
+  }
   var rgb = rgbOf(t.color);
   var light = mixTo(rgb, 255, 0.20);      // 车体底盘（稍暗，好让炮塔块跳出来）
   var lighter = mixTo(rgb, 255, 0.56);    // 炮塔方块（更亮）
@@ -7737,6 +7829,51 @@ function drawTank(t, s){
     ctx.globalAlpha = 1;
   }
   ctx.restore();
+
+  /* ---------- Boss 专属外观：四角装甲块 + 两根副炮 + 中央红核 ----------
+     只在 t.boss 为真时执行，PVP 里永远走不到这里，普通车外观一点不变。 */
+  if(t.boss){
+    /* 四角装甲：跟着车头方向，四个 45° 位置各加一块深色楔形 */
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(t.hull == null ? t.aim : t.hull);
+    for(var _bi4=0; _bi4<4; _bi4++){
+      var _a4 = Math.PI/4 + _bi4 * Math.PI/2;
+      ctx.save();
+      ctx.translate(Math.cos(_a4) * r * 0.96, Math.sin(_a4) * r * 0.96);
+      ctx.rotate(_a4);
+      ctx.fillStyle = 'rgba(30,11,8,.94)';
+      ctx.beginPath();
+      ctx.moveTo(-r*0.27, -r*0.21); ctx.lineTo(r*0.25, -r*0.31);
+      ctx.lineTo(r*0.35, 0);        ctx.lineTo(r*0.25, r*0.31);
+      ctx.lineTo(-r*0.27, r*0.21);
+      ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,126,86,.6)';
+      ctx.lineWidth = Math.max(1, r*0.032);
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
+    /* 两根副炮：跟着炮口转，和主炮形成三管，远看就不是普通车 */
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(t.aim);
+    var _si;
+    ctx.strokeStyle = 'rgba(24,10,8,.95)';
+    ctx.lineWidth = r*0.19;
+    for(_si=-1;_si<=1;_si+=2){
+      ctx.beginPath(); ctx.moveTo(r*0.10, _si*r*0.36); ctx.lineTo(r*1.02, _si*r*0.44); ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(255,186,158,.92)';
+    ctx.lineWidth = r*0.095;
+    for(_si=-1;_si<=1;_si+=2){
+      ctx.beginPath(); ctx.moveTo(r*0.14, _si*r*0.36); ctx.lineTo(r*0.99, _si*r*0.44); ctx.stroke();
+    }
+    /* 中央红核：随呼吸明暗，和外面那圈脉动环同步，一眼能看出"这台是活的" */
+    ctx.fillStyle = 'rgba(255,72,42,' + (0.5 + 0.38 * Math.abs(Math.sin(G.t * 5))).toFixed(2) + ')';
+    ctx.beginPath(); ctx.arc(0, 0, r*0.20, 0, Math.PI*2); ctx.fill();
+    ctx.restore();
+  }
 
   /* ---------- 护盾：只有带外圈的（蓝队 / 混战）画圆环；红队改成车身闪白，绝不出现第二个圈 ---------- */
   if(t.shield > 0){
@@ -8048,10 +8185,29 @@ drawMapThumbs(); syncMenuRules();
 var CAM = null;                 /* 当前这一关的运行时状态，null = 不在战役里 */
 var CAM_PICK = [];              /* 本次三选一抽出来的三项 */
 var CAM_SAVE_KEY = 'tank_campaign_v1';
+/* 三关三张自己的图（CAMPAIGN_MAPS.A/B/C），不复用对战那 9 张。
+   waves 用「兵种 → 数量」的对象表示，方便每波换配方；
+   boss 只在最后一关出现，出现前会再给一次三选一（进 Boss 前最后一次变强）。 */
 var CAM_LEVELS = [
-  { id:'1-1', name:'接 敌', map:0, waves:[4,5,6],
-    intro:'敌方装甲纵队正在穿过工业区。它们会绕到你身后——别站着不动。' }
+  { id:'1-1', name:'接 敌', map:'A',
+    intro:'先遣队从东侧压上来。三道断墙只剩三个缺口，谁先占住咽喉谁占便宜。',
+    waves:[ { assault:3 }, { assault:4 } ] },
+  { id:'1-2', name:'废 墟', map:'B',
+    intro:'残墙把视野切成几块，重装车会从掩体后面顶出来。别在走廊里跟它对射。',
+    waves:[ { assault:2, heavy:1 }, { assault:2, heavy:2 } ] },
+  { id:'1-3', name:'要 塞', map:'C',
+    intro:'要塞核心。清掉守卫后，「铁壁」会开出来——它会换三种打法，血越少越疯。',
+    waves:[ { assault:2, heavy:1 } ],
+    boss:{ key:'ironwall', at:[14.5, 10.5] } }
 ];
+/* 兵种：靠 hp / 速度 / 射速三个数拉开差异，AI 复用同一套 botInput。
+   突击型贴脸快、重装型厚而慢、炮台型不动但射程远 —— 同一波里混编，
+   玩家必须判断"先打谁"，这才是关卡和"一打四"的区别。 */
+var CAMP_UNIT = {
+  assault: { nm:'突 击', hp:3, spdMul:1.25, coolMul:0.85, col:null,     hold:0 },
+  heavy:   { nm:'重 装', hp:6, spdMul:0.68, coolMul:1.45, col:'#c98a3c', hold:0 },
+  turret:  { nm:'炮 台', hp:5, spdMul:0.10, coolMul:0.70, col:'#9a6ad0', hold:1 }
+};
 var CAM_UP_POOL = [
   { k:'dmg',    nm:'穿 甲 弹',    sub:'主炮伤害 +1（立刻生效）' },
   { k:'speed',  nm:'涡 轮 增 压', sub:'移动速度 +15%（本关常驻）' },
@@ -8084,6 +8240,7 @@ function campaignEnter(){
 }
 function campaignExit(){
   hide('campaign'); hide('wavePick'); hide('campRes');
+  var _bb = document.getElementById('bossBar'); if(_bb) _bb.classList.add('hide');
   CAM = null; mode = 'menu'; running = false;
   show('menu');
 }
@@ -8096,7 +8253,8 @@ function campaignStart(idx){
     lvIdx: idx, level: lv, map: lv.map,
     wave: 0, waves: lv.waves.length,
     up: { dmgN:0, spdMul:1, heal:0, shield:0 },
-    kills: 0, deaths: 0, t0: 0, picking: false, dead: false
+    kills: 0, deaths: 0, t0: 0, picking: false, dead: false,
+    bossOn: 0, bossPending: 0
   };
   hide('campaign'); hide('wavePick'); hide('campRes'); hide('result'); hideRoundTip();
   fsAuto();
@@ -8113,15 +8271,29 @@ function campSpawnWave(w){
   for(i=0;i<G.tanks.length;i++) if(G.tanks[i].isLocal) keep.push(G.tanks[i]);
   G.tanks = keep;
   G.bullets.length = 0;
-  var cnt = Math.max(1, CAM.level.waves[Math.min(w, CAM.waves) - 1] || 4);
+  var spec = CAM.level.waves[Math.min(w, CAM.waves) - 1] || { assault:4 };
+  /* 组装这一波的兵种队列：突击型顶在前面，重装/炮台压后（先冲上来的和蹲后面的分工不同） */
+  var queue = [], kind;
+  var order = ['assault', 'heavy', 'turret'];
+  for(var oi=0; oi<order.length; oi++){
+    kind = order[oi];
+    for(i=0;i<(spec[kind]|0);i++) queue.push(kind);
+  }
+  if(!queue.length) queue.push('assault');
+  var cnt = queue.length;
   var rnd = srand((((SPAWN_SEED || 1) * 1664525 + 1013904223) >>> 0) + w * 7919);
   var ps = pickSpawns(cnt, ZONE.b0, ZONE.b1, rnd, 3.0);
   var idc = 200 + w * 40;
   for(i=0;i<cnt;i++){
     var sp = ps[i] || ps[0] || [16.5, 10.5];
-    var e = makeTank(idc + i, sp[0], sp[1], TEAM_B[i % TEAM_B.length], true, '敌' + (i + 1), false, 1);
-    e.kind = 'assault';
-    e.spdMul = 1.12;                 /* 突击型：比常规机器人略快一点 */
+    var ud = CAMP_UNIT[queue[i]] || CAMP_UNIT.assault;
+    var e = makeTank(idc + i, sp[0], sp[1], ud.col || TEAM_B[i % TEAM_B.length], true, ud.nm + ' ' + (i + 1), false, 1);
+    e.kind = queue[i];
+    e.hp = ud.hp;
+    e.spdMul = ud.spdMul;
+    e.coolMul = ud.coolMul;
+    if(ud.hold) e.hold = 1;
+    if(queue[i] === 'heavy') e.r = 0.5;      /* 重装：视觉和受击都大一圈，硬吃一发也不倒 */
     G.tanks.push(e);
   }
   CAM.wave = w;
@@ -8138,11 +8310,176 @@ function campHero(){
   return null;
 }
 
+/* =========================================================
+   Boss：不是"血更厚的机器人"，是三种打法拼成的三段战斗
+   ---------------------------------------------------------
+   普通突击型只会追脸对枪；Boss 按剩余血量切三个阶段，
+   每阶段换走位和开火方式，玩家要换解法：
+     Ⅰ 追击（100%~67%）—— 贴身压，单发主炮，逼你绕后
+     Ⅱ 游走（67%~34%） —— 拉开到 8~10 格，扇形三连，逼你打断视线
+     Ⅲ 冲锋（34%~0）   —— 召唤两名卫兵，直线冲撞 + 双发点射
+   体积 0.72（普通车 0.42），受击/移动/绘制三处都按 tankR() 放大。
+   ========================================================= */
+var BOSS_DEF = {
+  ironwall: {
+    nm:'铁 壁', en:'IRONWALL', hp:24, r:0.72, spdMul:0.62, color:'#ff5a3c',
+    fireEvery:[1700, 2600, 1250], volley:[1, 3, 2], spread:[0, 0.19, 0.10],
+    summon:2
+  }
+};
+function makeBoss(key, x, y){
+  var d = BOSS_DEF[key] || BOSS_DEF.ironwall;
+  var t = makeTank(900, x, y, d.color, true, d.nm, false, 1);
+  t.boss = 1; t.bossKey = key;
+  t.r = d.r;
+  t.hp = d.hp; t.hpMax = d.hp;
+  t.spdMul = d.spdMul;
+  t.phase = 1; t.bossCd = 1600; t.summoned = 0;
+  t.ammo = 999; t.reload = 0;
+  /* 出场自带 1.6 秒无敌是给普通车防瞬杀的；Boss 一出场就该能打，
+     否则玩家对着它连打两发都"没反应"，会以为是个打不动的背景板 */
+  t.shield = 0;
+  return t;
+}
+function campBoss(){
+  if(!G) return null;
+  for(var i=0;i<G.tanks.length;i++) if(G.tanks[i].boss) return G.tanks[i];
+  return null;
+}
+/* Boss 齐射：绕过 fire() 的弹夹/冷却（那是给玩家的规则），按自己节奏直接放弹 */
+function bossVolley(t, n, spread){
+  var hero = campHero();
+  if(!hero || !hero.alive) return;
+  var base = Math.atan2(hero.y - t.y, hero.x - t.x);
+  t.recoil = 1; t.muzzle = 1;
+  sfxFire(panOf(t), 1);
+  var d0 = tankR(t) + 0.26, sp = P.bspeed * 0.92;
+  for(var i=0;i<n;i++){
+    var a = base + (i - (n - 1) / 2) * spread;
+    var ox = t.x + Math.cos(a) * d0, oy = t.y + Math.sin(a) * d0;
+    if(bulletBlocked(ox, oy)) continue;
+    G.bullets.push({
+      x:ox, y:oy, vx:Math.cos(a)*sp, vy:Math.sin(a)*sp,
+      owner:t.id, color:t.color, bounces:0, dist:0, trail:[], life:0
+    });
+  }
+  G.shake = Math.min(G.shake + 1.6, 4);
+}
+/* 第三阶段召唤卫兵：围着 Boss 找空地，找不到就上下错开落 */
+function bossSummon(t){
+  var d = BOSS_DEF[t.bossKey] || BOSS_DEF.ironwall;
+  var n = d.summon || 2, rnd = srand(((t.id * 7919) ^ ((CAM ? CAM.wave : 1) * 131) ^ 0x5f3a) >>> 0);
+  for(var i=0;i<n;i++){
+    var a = rnd() * Math.PI * 2, rad = 2.3 + rnd() * 1.1;
+    var px = t.x + Math.cos(a) * rad, py = t.y + Math.sin(a) * rad;
+    if(hitMap(px, py, MOVE_R + 0.12) || !canOccupy(t, px, py)){
+      var off = (i % 2 ? 1 : -1) * (1.8 + i * 0.4);
+      px = t.x; py = clamp(t.y + off, 1.2, N - 1.2);
+      if(hitMap(px, py, MOVE_R + 0.12)) continue;
+    }
+    var e = makeTank(960 + i, px, py, TEAM_B[(i + 1) % TEAM_B.length], true, '卫 兵 ' + (i + 1), false, 1);
+    e.kind = 'assault'; e.spdMul = 1.18; e.hp = 2;
+    e.summoned = 1;
+    G.tanks.push(e);
+  }
+  var el = document.getElementById('clockTop');
+  if(el){ el.classList.remove('warn'); void el.offsetWidth; el.classList.add('warn'); }
+  G.shake = Math.min(G.shake + 2.4, 5);
+}
+function bossPhaseSwitch(t, ph){
+  t.phase = ph;
+  G.shake = Math.min(G.shake + 3.2, 6);
+  G.flash = 1;
+  burst(t.x, t.y, 26, '#ff8a5e');
+  if(ph === 3) bossSummon(t);
+  /* 换阶段给玩家一个明确的听觉提示，不用新素材：复用命中/爆响的既有样本 */
+  sfxBoom(panOf(t), 1);
+}
+function bossInput(t, dt){
+  var hero = campHero();
+  if(!hero || !hero.alive) return { x:0, y:0, fire:false };
+  var d = BOSS_DEF[t.bossKey] || BOSS_DEF.ironwall;
+  /* 阶段按剩余血量切（不是按时间）：打得慢就一直挨，打得快就直接进第三段 */
+  var ratio = t.hp / (t.hpMax || 1);
+  var ph = ratio > 0.66 ? 1 : (ratio > 0.33 ? 2 : 3);
+  if(ph !== t.phase) bossPhaseSwitch(t, ph);
+
+  var dx = hero.x - t.x, dy = hero.y - t.y;
+  var dist = Math.sqrt(dx*dx + dy*dy) || 0.001;
+  var ang = Math.atan2(dy, dx);
+  var clear = los(t.x, t.y, hero.x, hero.y);
+  var want = { x:0, y:0 };
+
+  if(ph === 1){
+    /* 阶段一：贴上去压，逼玩家绕着掩体跑 */
+    if(dist > 5.2){ want.x = Math.cos(ang); want.y = Math.sin(ang); }
+    else if(dist < 3.2){ want.x = -Math.cos(ang); want.y = -Math.sin(ang); }
+    else { want.x = Math.cos(ang + Math.PI/2) * 0.85; want.y = Math.sin(ang + Math.PI/2) * 0.85; }
+  } else if(ph === 2){
+    /* 阶段二：拉到中距，左右横移，让玩家打不中又不肯放弃追 */
+    if(dist > 10){ want.x = Math.cos(ang); want.y = Math.sin(ang); }
+    else if(dist < 7){ want.x = -Math.cos(ang); want.y = -Math.sin(ang); }
+    else { want.x = Math.cos(ang + Math.PI/2) * 0.9; want.y = Math.sin(ang + Math.PI/2) * 0.9; }
+  } else {
+    /* 阶段三：直线冲脸，撞不到人也要逼走位 */
+    want.x = Math.cos(ang); want.y = Math.sin(ang);
+  }
+
+  /* 避墙：前方 1 格是墙就斜着切出去（Boss 半径大，直撞会贴着墙磨） */
+  var pr = tankMoveR(t) + 0.35;
+  if(hitMap(t.x + want.x * pr, t.y + want.y * pr, tankMoveR(t))){
+    var side = (t.dirSide || 1);
+    var a2 = Math.atan2(want.y, want.x) + side * Math.PI / 2.2;
+    var nx = Math.cos(a2), ny = Math.sin(a2);
+    if(!hitMap(t.x + nx * pr, t.y + ny * pr, tankMoveR(t))){ want.x = nx; want.y = ny; }
+    else { t.dirSide = -side; want.x = -Math.cos(a2); want.y = -Math.sin(a2); }
+  }
+  var wl = Math.sqrt(want.x*want.x + want.y*want.y);
+  if(wl > 0.001){ want.x /= wl; want.y /= wl; }
+
+  /* 开火：不看弹夹，只看自己的节奏 + 是否有视线 */
+  if(t.bossCd <= 0 && clear && dist < 17){
+    var vi = Math.min(ph - 1, d.volley.length - 1);
+    bossVolley(t, d.volley[vi], d.spread[vi]);
+    t.bossCd = d.fireEvery[vi];
+  }
+  return { x:want.x, y:want.y, fire:false, aimAng: ang };
+}
+/* Boss 血条：分段显示，每段 1 点血（玩家能直接数出还要打几炮） */
+function bossHudTick(){
+  var el = document.getElementById('bossBar');
+  if(!el) return;
+  var b = (mode === 'campaign') ? campBoss() : null;
+  if(!b || !b.alive){ if(!el.classList.contains('hide')) el.classList.add('hide'); return; }
+  el.classList.remove('hide');
+  var max = b.hpMax || 1, hp = Math.max(0, Math.min(max, b.hp | 0));
+  var segs = document.getElementById('bossSegs');
+  if(segs && segs.childElementCount !== max){
+    var h = '';
+    for(var i=0;i<max;i++) h += '<i></i>';
+    segs.innerHTML = h;
+  }
+  if(segs){
+    for(var k=0;k<segs.children.length;k++){
+      var on = (k < hp);
+      if(on && segs.children[k].className) segs.children[k].className = '';
+      else if(!on && segs.children[k].className !== 'off') segs.children[k].className = 'off';
+    }
+  }
+  var pct = document.getElementById('bossPct');
+  if(pct) pct.textContent = Math.round(hp / max * 100) + '%';
+  var nm = document.getElementById('bossNm');
+  if(nm) nm.textContent = b.name;
+}
+
 /* ---- 判定：checkOver 在战役模式下直接走这里 ---- */
 function campCheck(){
   if(!G || !CAM || G.over || CAM.picking) return;
   var hero = campHero();
   if(!hero || !hero.alive){ campFail(); return; }
+  /* 有 Boss 在场：小兵清不清都不算过关，只有把 Boss 打掉才算 */
+  var boss = campBoss();
+  if(boss){ if(!boss.alive) campWin(); return; }
   var foes = 0;
   for(var i=0;i<G.tanks.length;i++) if(!G.tanks[i].isLocal && G.tanks[i].alive) foes++;
   if(foes === 0) campWaveClear();
@@ -8152,10 +8489,19 @@ function campWaveClear(){
   if(!G || !CAM || CAM.picking) return;
   var hero = campHero();
   CAM.kills = hero ? (hero.kills | 0) : CAM.kills;
-  if(CAM.wave >= CAM.waves){ campWin(); return; }
+  if(CAM.wave >= CAM.waves){
+    /* 最后一波清完：有关卡 Boss 就先弹一次「最后的补给」，选完再开 Boss */
+    if(CAM.level.boss && !CAM.bossOn){
+      CAM.bossPending = 1;
+      CAM.picking = true; running = false;
+      setTimeout(function(){ if(CAM && CAM.picking) campShowPick('boss'); }, 520);
+      return;
+    }
+    campWin(); return;
+  }
   CAM.picking = true;
   running = false;
-  setTimeout(function(){ if(CAM && CAM.picking) campShowPick(); }, 520);
+  setTimeout(function(){ if(CAM && CAM.picking) campShowPick(); }, 560);
 }
 
 /* ---- 波间三选一 ---- */
@@ -8168,7 +8514,10 @@ function campShowPick(){
     html += '<div class="pickCard" data-k="' + pick[i].k + '"><b>' + pick[i].nm + '</b><i>' + pick[i].sub + '</i></div>';
   }
   if(row) row.innerHTML = html;
-  var pt = $('pickTitle'); if(pt) pt.textContent = '第 ' + CAM.wave + ' 波 清 空';
+  var pt = $('pickTitle');
+  if(pt) pt.textContent = CAM.bossPending ? '最 后 的 补 给' : ('第 ' + CAM.wave + ' 波 清 空');
+  var psub = document.querySelector('.pickHd i');
+  if(psub) psub.textContent = CAM.bossPending ? '选一个再擂门 —— 里面那台不好惹' : '选一个战术升级，再打下一波';
   show('wavePick');
   sfxTap();
 }
@@ -8181,9 +8530,34 @@ function campApplyPick(k){
   else if(k === 'shield'){ CAM.up.shield = 1; if(hero) hero.shield = Math.max(hero.shield || 0, 3000); }
   hide('wavePick');
   CAM.picking = false;
-  campSpawnWave(CAM.wave + 1);
+  if(CAM.bossPending){ CAM.bossPending = 0; campSpawnBoss(); }
+  else campSpawnWave(CAM.wave + 1);
   running = true;
   sfxTap();
+}
+
+/* 开 Boss：在关卡指定点附近找一块能放下 0.72 半径的空地 */
+function campSpawnBoss(){
+  if(!G || !CAM) return;
+  var spec = CAM.level.boss || { key:'ironwall', at:[14.5,10.5] };
+  var bx = spec.at ? spec.at[0] : 14.5, by = spec.at ? spec.at[1] : 10.5;
+  var b = null;
+  for(var ring=0; ring<9 && !b; ring++){
+    for(var a=0; a<12 && !b; a++){
+      var ang = a * Math.PI / 6, rad = ring * 0.7;
+      var tx = bx + Math.cos(ang) * rad, ty = by + Math.sin(ang) * rad;
+      if(tx < 1.5 || ty < 1.5 || tx > N-1.5 || ty > N-1.5) continue;
+      if(!hitMap(tx, ty, 0.72 + 0.12)) b = [tx, ty];
+    }
+  }
+  if(!b) b = [bx, by];
+  var boss = makeBoss(spec.key, b[0], b[1]);
+  G.tanks.push(boss);
+  CAM.bossOn = 1;
+  G.shake = Math.min(G.shake + 3.5, 6);
+  G.flash = 1;
+  burst(boss.x, boss.y, 32, '#ff8a5e');
+  sfxBoom(panOf(boss), 1);
 }
 
 /* ---- 结算 ---- */
@@ -8221,8 +8595,11 @@ function campFail(){
   CAM.deaths = (CAM.deaths | 0) + 1;   /* 重试会重建英雄对象，阵亡次数只能记在 CAM 上 */
   var tt = $('campResTitle');
   tt.textContent = '阵 亡'; tt.style.color = '#ff8b7a'; tt.style.webkitTextFillColor = '#ff8b7a';
-  $('campResSub').innerHTML = CAM.level.id + ' ' + CAM.level.name + ' · 倒在第 ' + CAM.wave + ' 波<br>'
-    + '击倒 ' + CAM.kills + ' 辆 · 重试会从第 ' + CAM.wave + ' 波重新开始，已选升级保留';
+  var _where = CAM.bossOn ? '倒在「' + ((CAM.level.boss && CAM.level.boss.key === 'ironwall') ? '铁 壁' : 'Boss') + '」手上'
+                          : ('倒在第 ' + CAM.wave + ' 波');
+  var _retry = CAM.bossOn ? '重试会从 Boss 重新开始' : ('重试会从第 ' + CAM.wave + ' 波重新开始');
+  $('campResSub').innerHTML = CAM.level.id + ' ' + CAM.level.name + ' · ' + _where + '<br>'
+    + '击倒 ' + CAM.kills + ' 辆 · ' + _retry + '，已选升级保留';
   $('campResRank').innerHTML = '';
   $('campResAgain').textContent = '重 试 本 波';
   setTimeout(function(){ if(CAM) { hideRoundTip(); show('campRes'); sfxLose(); } }, 720);
