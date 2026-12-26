@@ -805,7 +805,7 @@
 <div id="aimKnob"></div>
 <div id="fireHint">按住开火</div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.11</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.12</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -1721,9 +1721,12 @@ function newRound(){
   var rnd = srand(SPAWN_SEED);
 
   if(mode === 'campaign'){
+    /* 每关可以单独定玩家血量：越往后越脆，逼玩家靠走位和油桶而不是硬扛 */
+    CAMP_HERO_HP = (CAM.level && CAM.level.heroHp) ? CAM.level.heroHp : 8;
     /* 先把关卡物件铺好：闸门 / 核心目标 / 自带补给 */
     G.gates = campBuildGates(CAM.level);
     G.cores = campBuildCores(CAM.level);
+    campBuildBarrels(CAM.level);
     G.pickups = campBuildSupply(CAM.level);
     /* 检查点重开：已经打穿的门直接算开（地图上把门格清掉），不然要从第一道门重打 */
     var _ck = CAM.ckGate | 0, _gi, _gj, _ga, _gx, _gy;
@@ -3247,6 +3250,12 @@ function stepBullets(dt){
         }
       }
 
+      /* 油桶：谁都打得爆（守卫的流弹、玩家都算），打中就炸，炮弹到此为止 */
+      if(!dead && G.barrels && G.barrels.length && mode === 'campaign'){
+        var _bi = campBarrelAt(b.x, b.y);
+        if(_bi >= 0){ campBarrelBoom(_bi); dead = true; break; }
+      }
+
       /* 战役目标物（指挥塔 / 发电机）：只吃玩家的炮，敌人打不坏自己的设施 */
       if(!dead && G.cores && G.cores.length && b.owner === 1){
         for(var _ci=0; _ci<G.cores.length; _ci++){
@@ -3342,6 +3351,13 @@ function botInput(t, dt){
         return { x: Math.cos(_ga2), y: Math.sin(_ga2), fire:false,
                  aimAng: Math.atan2(foe.y - t.y, foe.x - t.x) };
       }
+    }
+    /* 醒了 ≠ 扑上去。玩家还在段口的时候，守卫站在阵地上朝你开火（有压力），
+       只有你逼近到 chase 距离内它才压上来（有对抗）。
+       一刀切的"同段就全速追"会让玩家一进段就被几只围在门口——那不叫难度，叫群殴。 */
+    if(_hd > (t.guard.chase || 5.2)){
+      var _cA = Math.atan2(foe.y - t.y, foe.x - t.x);
+      return { x:0, y:0, fire: (los(t.x,t.y,foe.x,foe.y) && _hd < CAMP_RANGE - 0.6), aimAng:_cA };
     }
   }
   /* 炮台型（战役专用 t.hold）：不移动，只转头瞄准，射程比别人远。
@@ -7909,6 +7925,7 @@ function render(){
   }
 
   // 战役核心目标物（画在坦克下面，车压过去能盖住）
+  drawBarrels(s);
   drawCores(s);
 
   // 坦克
@@ -8048,6 +8065,43 @@ function specHudOn(){
 /* ---- 战役核心目标物：八边形工业装置 + 呼吸光晕 + 头顶血条 ----
    必须一眼和坦克区分开：它不朝你转炮口、底下没有坦克履带的纹路、
    中间是一颗在跳的芯。玩家看到它就知道"这个要打"。 */
+/* 油桶：红桶 + 顶盖高光 + 中心白色警示三角 + 轻微的呼吸红光。
+   红色在这个满是蓝灰钢墙的场景里最跳，玩家一眼就能看见"那里有能炸的东西"。 */
+function drawBarrels(s){
+  if(!G || !G.barrels || !G.barrels.length || mode !== 'campaign') return;
+  var R = s * CAMP_BARREL_R;
+  for(var i=0;i<G.barrels.length;i++){
+    var b = G.barrels[i];
+    if(!b.alive) continue;
+    var px = wx(b.x), py = wy(b.y);
+    var pulse = 0.60 + 0.40 * Math.abs(Math.sin(G.t * 2.6 + i * 1.7));
+    var gl = ctx.createRadialGradient(px, py, 0, px, py, R * 2.3);
+    gl.addColorStop(0, 'rgba(255,110,50,' + (0.26 * pulse).toFixed(3) + ')');
+    gl.addColorStop(1, 'rgba(255,90,40,0)');
+    ctx.fillStyle = gl;
+    ctx.beginPath(); ctx.arc(px, py, R * 2.3, 0, Math.PI * 2); ctx.fill();
+    /* 桶身 */
+    ctx.fillStyle = '#8f2418';
+    ctx.beginPath(); ctx.arc(px, py, R, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#c8402a';
+    ctx.beginPath(); ctx.arc(px, py, R * 0.80, 0, Math.PI * 2); ctx.fill();
+    /* 顶盖高光，给它一点体积感 */
+    ctx.fillStyle = 'rgba(255,190,150,.24)';
+    ctx.beginPath(); ctx.arc(px - R * 0.20, py - R * 0.22, R * 0.42, 0, Math.PI * 2); ctx.fill();
+    /* 中心警示三角 */
+    var tr = R * 0.42;
+    ctx.fillStyle = '#ffe9c8';
+    ctx.beginPath();
+    ctx.moveTo(px, py - tr);
+    ctx.lineTo(px + tr * 0.92, py + tr * 0.62);
+    ctx.lineTo(px - tr * 0.92, py + tr * 0.62);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#8f2418';
+    ctx.fillRect(px - tr * 0.10, py - tr * 0.28, tr * 0.20, tr * 0.52);
+    ctx.fillRect(px - tr * 0.10, py + tr * 0.34, tr * 0.20, tr * 0.16);
+  }
+}
+
 function drawCores(s){
   if(!G || !G.cores || !G.cores.length) return;
   for(var i=0;i<G.cores.length;i++){
@@ -8575,10 +8629,14 @@ var CAM_SAVE_KEY = 'tank_campaign_v1';
      supply —— 关卡自带补给点（ammo 备弹 / hp 血）
      pool   —— 这一关的备弹总量（打完不再自动补满，得吃箱子）
    ========================================================= */
+/* 油桶：摆在守军旁边 1~2 格的地方。打中它 = 半径 2.3 格内全员吃 2 点伤害（不分敌我），
+   还能连锁引爆、顺带炸塌周围的砖。这是给玩家的"以弱胜强"工具 ——
+   一关只有几发弹药，先把桶点了再补枪，比硬碰硬划算得多。 */
 var CAM_LEVELS = [
-  { id:'1-1', name:'边 卡', map:'A', pool: 46, gates:[4,4],
+  { id:'1-1', name:'边 卡', map:'A', pool: 46, gates:[2,2], heroHp:6,
+    barrels:[ [6.5,4.5], [4.5,15.5], [9.5,4.5], [12.0,14.0], [17.0,4.5] ],
     brief:'打穿两道闸门，拆掉最里侧的指挥塔。',
-    cores:[ { x:17.5, y:10.5, hp:6, nm:'指 挥 塔' } ],
+    cores:[ { x:17.5, y:10.5, hp:5, nm:'指 挥 塔' } ],
     supply:[ { x:3.5, y:10.5, t:'hp' }, { x:9.5, y:7.5, t:'ammo' }, { x:12.5, y:7.5, t:'ammo' } ],
     posts:[
       { x:5.5, y:3.5,  z:1, k:'assault' },
@@ -8589,7 +8647,8 @@ var CAM_LEVELS = [
       { x:18.5, y:16.5, z:3, k:'assault' }
     ] },
 
-  { id:'1-2', name:'回 廊', map:'B', pool: 50, gates:[4,5],
+  { id:'1-2', name:'回 廊', map:'B', pool: 50, gates:[2,3], heroHp:6,
+    barrels:[ [5.0,4.5], [12.5,15.0], [15.6,7.0] ],
     brief:'回廊尽头是两台发电机。两台都炸掉才算过，守卫可以绕。',
     cores:[ { x:17.5, y:4.5,  hp:5, nm:'发 电 机 甲' },
             { x:17.5, y:15.5, hp:5, nm:'发 电 机 乙' } ],
@@ -8600,7 +8659,8 @@ var CAM_LEVELS = [
       { x:16.5, y:8.5,  z:3, k:'assault' }
     ] },
 
-  { id:'1-3', name:'要 塞', map:'C', pool: 60, gates:[5,5],
+  { id:'1-3', name:'要 塞', map:'C', pool: 60, gates:[4,4],
+    barrels:[ [6.0,3.5], [9.5,4.5], [16.0,6.0] ],
     brief:'两道闸门后面是「铁壁」。它换三种打法，血越少越疯。',
     cores:[],
     supply:[ { x:3.5, y:10.5, t:'ammo' }, { x:10.5, y:9.5, t:'ammo' }, { x:12.5, y:13.5, t:'hp' } ],
@@ -8751,14 +8811,22 @@ function campGateOpen(ga){
   /* 检查点：过了几道门 + 当时还剩多少血多少弹。死了从这道门后面重开，不用从头再来 */
   CAM.ckGate = ga.idx + 1;
   CAM.ck = { hp: hero ? hero.hp : CAMP_HERO_HP, pool: hero ? (hero.pool | 0) : 0 };
-  campTip('第 ' + (ga.idx + 1) + ' 道防线已破 · 进入第 ' + Math.min(3, ga.idx + 2) + ' 段', '#7fe0a0');
-  /* 突破一道门 = 一次补给空投。
-     最后一道门后面是核心区（或 Boss），选完这次再进去，不然刚破门就被夹击。 */
+  /* 破门不再弹三选一——以前每道门都停下来选卡，一段 20 秒的推进被打断两次，
+     节奏被卡片切得稀碎，这也是"打着打着就没劲"的一个来源。
+     现在破门直接给补给、接着打；只有 Boss 前面保留一次选择（那一次是真的有意义）。 */
+  var _sup = 10, _hpAdd = 1;
+  if(hero){
+    if(typeof hero.pool === 'number') hero.pool += _sup;
+    hero.hp = Math.min(hpMaxOf(hero), hero.hp + _hpAdd);
+  }
+  campTip('第 ' + (ga.idx + 1) + ' 道防线已破 · 备弹+' + _sup + ' 装甲+' + _hpAdd, '#7fe0a0');
   CAM.bossPending = (CAM.level.boss && !CAM.bossOn &&
                      ga.idx === ((G.gates ? G.gates.length : 1) - 1)) ? 1 : 0;
-  CAM.picking = true;
-  running = false;
-  setTimeout(function(){ if(CAM && CAM.picking) campShowPick(); }, 640);
+  if(CAM.bossPending){
+    CAM.picking = true;
+    running = false;
+    setTimeout(function(){ if(CAM && CAM.picking) campShowPick(); }, 640);
+  }
 }
 
 /* ---- 核心目标物：打掉全部就算过关 ---- */
@@ -8812,6 +8880,67 @@ function campTip(text, col){
   _pickTipT = setTimeout(function(){ el.className = ''; }, 1700);
 }
 
+/* ---- 油桶（战役专属） ----
+   不进 MAP：不挡路、不挡视线、不影响 AI 寻路，只在"炮弹命中"和"绘制"两处出现，
+   对现有对战逻辑是零侵入的。 */
+var CAMP_BARREL_R = 0.46;
+var CAMP_BOOM_R   = 2.3;    /* 爆炸杀伤半径（格） */
+var CAMP_BOOM_DMG = 2;      /* 每桶伤害点数 */
+function campBuildBarrels(lv){
+  if(!G) return;
+  G.barrels = [];
+  var list = (lv && lv.barrels) || [], i;
+  for(i=0;i<list.length;i++) G.barrels.push({ x: list[i][0], y: list[i][1], alive: 1 });
+}
+function campBarrelAt(x, y){
+  if(!G || !G.barrels) return -1;
+  for(var i=0;i<G.barrels.length;i++){
+    var b = G.barrels[i];
+    if(b.alive && Math.abs(b.x - x) < CAMP_BARREL_R && Math.abs(b.y - y) < CAMP_BARREL_R) return i;
+  }
+  return -1;
+}
+/* 引爆：范围伤害 + 炸塌砖 + 连锁。连锁用队列走，避免递归爆栈。
+   注意"不分敌我"——守卫站在桶边上一样会被自己人的掩护物炸死，玩家贪近也要吃伤害。 */
+function campBarrelBoom(idx){
+  if(!G || !G.barrels || !G.barrels[idx] || !G.barrels[idx].alive) return;
+  var queue = [idx], guard = 0;
+  while(queue.length && guard++ < 64){
+    var bi = queue.shift(), bb = G.barrels[bi];
+    if(!bb || !bb.alive) continue;
+    bb.alive = 0;
+    var bx = bb.x, by = bb.y, i;
+    burst(bx, by, 26, '#ffb43c');
+    burst(bx, by, 14, '#ff6a2a');
+    hitRing(bx, by, '#ffb43c', true);
+    G.shake = Math.max(G.shake || 0, 9);
+    sfxBoom(0, 1.15); sfxClang();
+    for(i=0;i<G.tanks.length;i++){
+      var t = G.tanks[i];
+      if(!t.alive) continue;
+      var d = len(t.x - bx, t.y - by);
+      if(d > CAMP_BOOM_R) continue;
+      var fall = 1 - d / CAMP_BOOM_R;              /* 越靠中心越疼，边缘只掉 1 */
+      var dmg = Math.max(1, Math.round(CAMP_BOOM_DMG * (0.55 + 0.45 * fall)));
+      for(var k=0;k<dmg;k++) damage(t, 1);         /* 归到玩家 id：纯环境伤害，不走同队免伤 */
+    }
+    /* 炸塌身边的砖（钢墙和闸门炸不动） */
+    for(var yy=Math.floor(by)-1; yy<=Math.floor(by)+1; yy++){
+      for(var xx=Math.floor(bx)-1; xx<=Math.floor(bx)+1; xx++){
+        if(yy<0||xx<0||yy>=N||xx>=N) continue;
+        if(MAP[yy][xx] === 1){ MAP[yy][xx] = 0; mapVer++; burst(xx+0.5, yy+0.5, 8, '#c8763f'); }
+      }
+    }
+    /* 连锁：范围内的其它桶一起炸 */
+    for(i=0;i<G.barrels.length;i++){
+      var nb = G.barrels[i];
+      if(!nb.alive) continue;
+      if(len(nb.x - bx, nb.y - by) <= CAMP_BOOM_R * 0.92) queue.push(i);
+    }
+  }
+  mapVer++;
+}
+
 /* 核心目标被护盾挡住时的提示（节流 1.4 秒，别每发子弹都弹一次） */
 var _shieldTipT = 0;
 function campShieldTip(){
@@ -8860,8 +8989,8 @@ function campSpawnPosts(){
     /* leash 收得很紧（3.4 格）：守卫是"钉在阵地上的"，不会一路追着玩家满图跑。
        段宽只有 6 格，leash 给 6 格就等于"追到天涯"——玩家甩不掉，只能贴脸对枪，
        那又变回"一打四"。收紧后玩家可以打一阵、退开、绕过去拆核心。 */
-    e.guard = { x: pd.x, y: pd.y, z: (pd.z | 0) || 1, leash: pd.leash || 3.4,
-                r: pd.r || (ud.hold ? 8.5 : 6.2) };
+    e.guard = { x: pd.x, y: pd.y, z: (pd.z | 0) || 1, leash: pd.leash || 5.5,
+                r: pd.r || (ud.hold ? 10.0 : 9.0) };
     e.awake = 0;
     G.tanks.push(e);
   }
