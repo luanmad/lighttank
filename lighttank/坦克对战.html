@@ -637,6 +637,51 @@
   box-shadow:inset 0 0 66px 14px rgba(255,52,42,.75);}
 #lowHp.on{animation:lowPulse 1.05s ease-in-out infinite;}
 @keyframes lowPulse{0%,100%{opacity:.28}50%{opacity:.82}}
+  /* ===== 战役（PVE 闯关）：与「对战」并列的独立一级入口 ===== */
+  /* 局内 HUD 复用正上方那个浮层（#clockTop）显示波次，不另起一个。
+     竖屏整页旋转时，只有「倒计时」这个锚点是横屏视角的正上方；
+     自己再用 left:50%/top:6px 会转到屏幕侧边去（已实测）。 */
+  #clockTop.camp b{font-size:12.5px;letter-spacing:1.4px;}
+  #clockTop.camp i{font-size:10px;color:#9fd6ff;}
+
+  .campWrap{max-width:440px;width:calc(100% - 32px);max-height:88vh;overflow-y:auto;
+    background:linear-gradient(180deg,#13202c,#0b141d);
+    border:1px solid rgba(120,180,220,.28);border-radius:18px;padding:22px 20px;
+    box-shadow:0 18px 48px rgba(0,0,0,.6);color:#dbeaf6;}
+  .campWrap h1{margin:0 0 5px;font-size:21px;letter-spacing:5px;text-align:center;
+    background:none;-webkit-background-clip:border-box;background-clip:border-box;
+    color:#eaf6ff;-webkit-text-fill-color:#eaf6ff;}
+  .campWrap .csub{font-size:12px;color:#8fb0c6;margin-bottom:16px;text-align:center;line-height:1.65;}
+  .campLv{display:flex;align-items:center;gap:12px;padding:14px;border-radius:14px;
+    background:rgba(58,120,170,.2);border:1px solid rgba(120,180,220,.3);
+    cursor:pointer;margin-bottom:10px;transition:.14s;}
+  .campLv:active{background:rgba(95,200,255,.28);}
+  .campLv .no{font-size:19px;font-weight:800;color:#5fc8ff;letter-spacing:1px;}
+  .campLv .nm{font-size:15px;font-weight:700;color:#eaf6ff;letter-spacing:2px;}
+  .campLv .dc{font-size:11px;color:#9dbccf;line-height:1.55;margin-top:4px;}
+  .campLv .go{margin-left:auto;font-size:11px;color:#08131c;background:#5fc8ff;
+    border-radius:9px;padding:6px 11px;font-weight:800;white-space:nowrap;}
+  .campBtn{display:flex;gap:10px;margin-top:16px;}
+  .campBtn .btn{flex:1;min-width:0;}
+  #campRes .btn{background:linear-gradient(180deg,#2f7cb8,#1b4a70);
+    border-color:rgba(120,200,255,.5);font-size:14px;padding:11px 14px;}
+  #campRes .btn.ghost{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.14);font-size:13px;}
+
+  /* 三选一：战斗中弹出，半透明遮罩，别把战场全糊死 */
+  #wavePick{background:rgba(4,9,14,.72);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);}
+  .pickHd{text-align:center;margin-bottom:16px;}
+  .pickHd b{font-size:17px;letter-spacing:3px;color:#eaf6ff;}
+  .pickHd i{display:block;font-size:12px;color:#8fb0c6;font-style:normal;margin-top:6px;}
+  .pickRow{display:flex;gap:10px;}
+  .pickCard{flex:1;padding:18px 10px;border-radius:14px;
+    background:linear-gradient(180deg,rgba(46,104,152,.92),rgba(19,44,68,.95));
+    border:1px solid rgba(120,200,255,.42);text-align:center;cursor:pointer;
+    box-shadow:0 6px 16px rgba(0,0,0,.35);transition:.14s;}
+  .pickCard:active{background:rgba(95,200,255,.4);transform:scale(.97);}
+  .pickCard b{display:block;font-size:14px;color:#eaf6ff;letter-spacing:1.5px;margin-bottom:7px;}
+  .pickCard i{display:block;font-size:11px;color:#a9c8dc;font-style:normal;line-height:1.5;}
+  @media (max-width:380px){ .pickCard{padding:14px 7px;} .pickCard b{font-size:12.5px;} }
+  #campRes .campWrap{max-height:none;}
 </style>
 </head>
 <body>
@@ -744,7 +789,7 @@
 <div id="aimKnob"></div>
 <div id="fireHint">按住开火</div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.7</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.8</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -779,9 +824,37 @@
   <div class="btn ghost" id="btnQuit">回主菜单</div>
 </div>
 
-
 <div id="rtip" class="hide"></div>
+<div class="overlay hide" id="wavePick">
+  <div class="campWrap">
+    <div class="pickHd"><b id="pickTitle">波 次 清 空</b><i>选一个战术升级，再打下一波</i></div>
+    <div class="pickRow" id="pickRow"></div>
+  </div>
+</div>
+<div class="overlay hide" id="campRes">
+  <div class="campWrap">
+    <h1 id="campResTitle">通 关</h1>
+    <div class="csub" id="campResSub"></div>
+    <div id="campResRank"></div>
+    <div class="campBtn">
+      <div class="btn ghost" id="campResMenu">回主菜单</div>
+      <div class="btn" id="campResAgain">再来一次</div>
+    </div>
+  </div>
+</div>
 </div><!-- /#stage -->
+
+<!-- ===== 战役（PVE 闯关）：独立的一整套界面，不影响对战模式 ===== -->
+<div class="overlay hide" id="campaign">
+  <div class="campWrap">
+    <h1>战 役</h1>
+    <div class="csub">单人闯关 · 清空一波敌人，可以选一次战术升级</div>
+    <div id="campLvList"></div>
+    <div class="campBtn"><div class="btn ghost" id="campBack">回主菜单</div></div>
+  </div>
+</div>
+
+
 
 <!-- ===== 界面层：菜单 / 大厅 / 联机房 / 扫码 =====
      这些不放进 #stage：stage 在手机竖屏时会被整体旋转成横屏，
@@ -849,6 +922,7 @@
         <div class="mapb" data-i="7"><canvas width="76" height="76"></canvas></div>
         <div class="mapb" data-i="8"><canvas width="76" height="76"></canvas></div>
       </div>
+      <div class="btn" id="btnCampaign" style="margin-bottom:8px;background:linear-gradient(180deg,#2f7cb8,#1b466b);border:1px solid rgba(120,200,255,.45)">战 役 · 闯 关</div>
       <div class="btn" id="btnBot">开始对战</div>
     </div>
     <div class="menuRight">
@@ -983,7 +1057,6 @@
   <div id="scanWrap"><video id="scanVideo" playsinline muted></video></div>
   <div class="btn ghost" id="btnScanCancel">取消</div>
 </div>
-
 
 <div id="physHint">⟲ 把手机横过来拿<br><span style="font-size:12px;opacity:.7">画面已经横好了，转一下手机就能看正</span></div>
 
@@ -1439,7 +1512,8 @@ function newRound(){
   if(typeof applyLayout === 'function'){ try{ applyLayout(true); }catch(e){} }
   NET.shadow = false; NET.shadowAt = 0;       // 新一局重新等房主的数据
   // 每局按规则里的地图重新铺一次（联机双方用同一份规则 → 同一张图）
-  MAP = buildMap(P.map);
+  // 战役模式走关卡自己的图，不去改用户的 P.map（那是 PVP 的持久设置）
+  MAP = buildMap((mode === 'campaign' && CAM) ? CAM.map : P.map);
   /* 静态层（地板/网格/墙）是整块缓存，key 是「缩放|mapVer」。
      以前换图 / 上一局砖墙被打碎后重建 MAP，这里没让 mapVer 变 → 画面上还是上一局那张图
      （甚至是上局打出来的洞），坦克却按新图出生，看着就是"人出来了墙没好"。 */
@@ -1490,7 +1564,16 @@ function newRound(){
   if(!SPAWN_SEED) SPAWN_SEED = (Math.random() * 4294967296) >>> 0;
   var rnd = srand(SPAWN_SEED);
 
-  if(mode === 'bot'){
+  if(mode === 'campaign'){
+    /* 战役：只造一个"你"，敌人由波次脚本负责刷（campSpawnWave） */
+    var _hs = pickSpawns(1, ZONE.a0, ZONE.a1, srand(20260101), 3.0)[0] || [3.5, 10.5];
+    var _hero = makeTank(1, _hs[0], _hs[1], TEAM_A[0], false, '你', true, 0);
+    /* 战役内的成长只挂在这辆车上，绝不写回 P（那是 PVP 的全局参数表） */
+    _hero.dmgUp = (CAM.up.dmgN || 0);
+    _hero.spdMul = (CAM.up.spdMul || 1);
+    G.tanks.push(_hero);
+    campSpawnWave(Math.max(1, CAM.wave || 1));
+  } else if(mode === 'bot'){
     if(gameMode === 'team'){
       var i2, sp2;
       var pa = pickSpawns(5, ZONE.a0, ZONE.a1, rnd, 3.2);
@@ -2047,7 +2130,7 @@ function moveTank(t, dt, aimVec, aimAng){
   var wl = Math.sqrt(wishX*wishX + wishY*wishY);
   var wishspeed = 0;
   /* 增速补给：只放大目标速度，加减速曲线（MOVE_ACCEL/FRIC）不动，手感不会变飘 */
-  var _spdMul = ((t.spd || 0) > 0) ? PICKUP_BOOST_MUL : 1;
+  var _spdMul = (((t.spd || 0) > 0) ? PICKUP_BOOST_MUL : 1) * (t.spdMul || 1);
   if(wl > 0.0001){ wishX /= wl; wishY /= wl; wishspeed = Math.min(1, wl) * P.speed * _spdMul; }
 
   var spd0 = Math.sqrt(t.vx*t.vx + t.vy*t.vy);
@@ -2520,7 +2603,16 @@ function damage(t, from){
     }
   }
   if(!t.alive || t.shield > 0) return;
-  t.hp -= 1;
+  /* 伤害值：PVP 里所有车 dmgUp 都是 undefined → 恒为 1，行为与原来完全一致；
+     只有战役里选了「穿甲弹」的那辆车才会 >1 */
+  var _dn = 1;
+  if(from != null){
+    for(var _fi=0;_fi<G.tanks.length;_fi++){
+      var _fa = G.tanks[_fi];
+      if(_fa.id === from && _fa.dmgUp){ _dn = 1 + _fa.dmgUp; break; }
+    }
+  }
+  t.hp -= _dn;
   G.flash = 1;
   G.shake = Math.min(G.shake + 2.2, 5);
   burst(t.x, t.y, 10, t.color);
@@ -2569,6 +2661,9 @@ function damage(t, from){
 }
 
 function checkOver(){
+  /* 战役模式走自己的判定：敌人清空 = 过一波，自己死了 = 失败。
+     直接短路，绝不落到下面的"两队/混战"胜负逻辑上 */
+  if(mode === 'campaign'){ campCheck(); return; }
   var alive = G.tanks.filter(function(t){ return t.alive; });
   if(G.over) return;
   if(gameMode === 'team'){
@@ -5085,7 +5180,6 @@ function addGuestToRoster(pid, nm, side, ph){
   var tm = (side === 1) ? 1 : 0;
   var cap = ROOM.cap || 10;
 
-
   // 总人数到上限：任意机器人让位（真人不挤真人）
   var cnt = rosterCounts();
   if(cnt.h + cnt.b >= cap){
@@ -6963,7 +7057,7 @@ function loop(ts){
   if(running && WAKE.want && !WAKE.lock && WAKE.supported && !paused) wakeOn();
   updateHUD();
   /* 菜单/房间/大厅时战场被盖住了，没必要每帧重画整个战场（手机发热、掉帧的主因之一） */
-  var needDraw = !!(G && (mode === 'bot' || mode === 'duo' || mode === 'net'));
+  var needDraw = !!(G && (mode === 'bot' || mode === 'duo' || mode === 'net' || mode === 'campaign'));
   var roomCovered = (mode === 'menu') || (!SPECT.on && !$('net').classList.contains('hide'));
   if(needDraw && (running || G.over)){ var _t1 = performance.now(); render(); PERF.draw = performance.now() - _t1; }
   updateReloadBtn();
@@ -6971,6 +7065,24 @@ function loop(ts){
   updateEngine(dt);
   var clockBox = document.getElementById('clockTop'), clockVal = document.getElementById('clockVal');
   if(clockBox && clockVal){
+    var clockSub = clockBox.querySelector('i');
+    if(mode === 'campaign' && CAM && G){
+      /* 战役：同一个浮层改显示「关卡 · 波次 / 剩余敌人」 */
+      var _foesN = 0, _heroC = null;
+      for(var _ci=0;_ci<G.tanks.length;_ci++){
+        if(G.tanks[_ci].isLocal) _heroC = G.tanks[_ci];
+        else if(G.tanks[_ci].alive) _foesN++;
+      }
+      clockVal.textContent = CAM.level.id + ' · 第 ' + CAM.wave + '/' + CAM.waves + ' 波';
+      if(clockSub) clockSub.textContent = (_heroC && !_heroC.alive) ? '已阵亡' : ('剩 ' + _foesN + ' 辆');
+      clockBox.classList.add('camp');
+      clockBox.classList.remove('hide');
+      clockBox.classList.remove('warn');
+      clockBox.style.opacity = G.over ? '.45' : '1';
+    } else {
+    clockBox.classList.remove('camp');
+    /* 从战役回到对战：副标题必须还原，否则倒计时下面还挂着「剩 x 辆」 */
+    if(clockSub && clockSub.textContent !== '全场剩余') clockSub.textContent = '全场剩余';
     var lim = SESSION.active ? SESSION.total : sessionTotal();
     var leftS = Math.max(0, Math.ceil(SESSION.active ? SESSION.left : lim));
     var mm = Math.floor(leftS/60), ss = leftS % 60;
@@ -6980,9 +7092,12 @@ function loop(ts){
     clockBox.classList.toggle('hide', !show);
     clockBox.classList.toggle('warn', !!G && !G.over && leftS <= 60);
     clockBox.style.opacity = (G && G.over) ? '.45' : '1';
+    }
   }
   var sb = document.getElementById('sbTime');
-  if(sb) sb.textContent = '全场 ' + fmtClock(SESSION.active ? Math.max(0, SESSION.left) : sessionTotal());
+  if(sb) sb.textContent = (mode === 'campaign' && CAM)
+    ? ('战役 ' + CAM.level.id + ' · 第 ' + CAM.wave + '/' + CAM.waves + ' 波')
+    : ('全场 ' + fmtClock(SESSION.active ? Math.max(0, SESSION.left) : sessionTotal()));
   requestAnimationFrame(loop);
 }
 
@@ -7921,6 +8036,227 @@ $('timeRow').addEventListener('click', function(e){
 });
 drawMapThumbs(); syncMenuRules();
 
+/* =========================================================
+   战役模式（PVE 闯关）—— 与「对战」并列的独立一级入口
+   ---------------------------------------------------------
+   三条隔离线，保证 PVP 的行为一行不受影响：
+     · 数值：升级只写在本局坦克对象上（dmgUp / spdMul），绝不写回 P 参数表
+     · 界面：正上方浮层 / 选关页 / 三选一 / 结算页，全是新增元素
+     · 存档：localStorage['tank_campaign_v1']，只记每关最好评级
+   复用：坦克物理、弹道、地图、渲染、音效、现有 botInput 的追击走位
+   ========================================================= */
+var CAM = null;                 /* 当前这一关的运行时状态，null = 不在战役里 */
+var CAM_PICK = [];              /* 本次三选一抽出来的三项 */
+var CAM_SAVE_KEY = 'tank_campaign_v1';
+var CAM_LEVELS = [
+  { id:'1-1', name:'接 敌', map:0, waves:[4,5,6],
+    intro:'敌方装甲纵队正在穿过工业区。它们会绕到你身后——别站着不动。' }
+];
+var CAM_UP_POOL = [
+  { k:'dmg',    nm:'穿 甲 弹',    sub:'主炮伤害 +1（立刻生效）' },
+  { k:'speed',  nm:'涡 轮 增 压', sub:'移动速度 +15%（本关常驻）' },
+  { k:'heal',   nm:'复 合 装 甲', sub:'每波开始回满血' },
+  { k:'shield', nm:'应 急 护 盾', sub:'每波开始送 3 秒护盾' }
+];
+
+function campSaveGet(){
+  try{ var o = JSON.parse(localStorage.getItem(CAM_SAVE_KEY) || '{}'); return (o && typeof o === 'object') ? o : {}; }
+  catch(e){ return {}; }
+}
+function campSaveSet(o){ try{ localStorage.setItem(CAM_SAVE_KEY, JSON.stringify(o)); }catch(e){} }
+
+/* ---- 入口：主菜单 → 阵营选关 ---- */
+function campaignEnter(){
+  sfxTap();
+  var box = $('campLvList'); if(!box) return;
+  var save = campSaveGet(), html = '';
+  for(var i=0;i<CAM_LEVELS.length;i++){
+    var lv = CAM_LEVELS[i], best = save[lv.id] || '';
+    html += '<div class="campLv" data-i="' + i + '">'
+      +   '<div class="no">' + lv.id + '</div>'
+      +   '<div style="flex:1;min-width:0"><div class="nm">' + lv.name + '</div>'
+      +     '<div class="dc">' + esc(lv.intro) + '</div></div>'
+      +   '<div class="go">' + (best ? (best + ' · 再战') : '进 攻') + '</div>'
+      + '</div>';
+  }
+  box.innerHTML = html;
+  hide('menu'); show('campaign');
+}
+function campaignExit(){
+  hide('campaign'); hide('wavePick'); hide('campRes');
+  CAM = null; mode = 'menu'; running = false;
+  show('menu');
+}
+
+/* ---- 开一关 ---- */
+function campaignStart(idx){
+  idx = idx | 0;
+  var lv = CAM_LEVELS[idx] || CAM_LEVELS[0];
+  CAM = {
+    lvIdx: idx, level: lv, map: lv.map,
+    wave: 0, waves: lv.waves.length,
+    up: { dmgN:0, spdMul:1, heal:0, shield:0 },
+    kills: 0, deaths: 0, t0: 0, picking: false, dead: false
+  };
+  hide('campaign'); hide('wavePick'); hide('campRes'); hide('result'); hideRoundTip();
+  fsAuto();
+  mode = 'campaign'; gameMode = 'team';
+  sessionReset(); SESSION.active = false; SESSION.left = 0;   /* 战役没有总时长倒计时 */
+  newRound(); resetHUD();
+  CAM.t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+}
+
+/* ---- 刷一波敌人（只留本地玩家，其余全部换成新一波） ---- */
+function campSpawnWave(w){
+  if(!G || !CAM) return;
+  var keep = [], i;
+  for(i=0;i<G.tanks.length;i++) if(G.tanks[i].isLocal) keep.push(G.tanks[i]);
+  G.tanks = keep;
+  G.bullets.length = 0;
+  var cnt = Math.max(1, CAM.level.waves[Math.min(w, CAM.waves) - 1] || 4);
+  var rnd = srand((((SPAWN_SEED || 1) * 1664525 + 1013904223) >>> 0) + w * 7919);
+  var ps = pickSpawns(cnt, ZONE.b0, ZONE.b1, rnd, 3.0);
+  var idc = 200 + w * 40;
+  for(i=0;i<cnt;i++){
+    var sp = ps[i] || ps[0] || [16.5, 10.5];
+    var e = makeTank(idc + i, sp[0], sp[1], TEAM_B[i % TEAM_B.length], true, '敌' + (i + 1), false, 1);
+    e.kind = 'assault';
+    e.spdMul = 1.12;                 /* 突击型：比常规机器人略快一点 */
+    G.tanks.push(e);
+  }
+  CAM.wave = w;
+  var hero = campHero();
+  if(hero && hero.alive){
+    if(CAM.up.heal) hero.hp = P.hp;
+    if(CAM.up.shield) hero.shield = Math.max(hero.shield || 0, 3000);
+  }
+}
+
+function campHero(){
+  if(!G) return null;
+  for(var i=0;i<G.tanks.length;i++) if(G.tanks[i].isLocal) return G.tanks[i];
+  return null;
+}
+
+/* ---- 判定：checkOver 在战役模式下直接走这里 ---- */
+function campCheck(){
+  if(!G || !CAM || G.over || CAM.picking) return;
+  var hero = campHero();
+  if(!hero || !hero.alive){ campFail(); return; }
+  var foes = 0;
+  for(var i=0;i<G.tanks.length;i++) if(!G.tanks[i].isLocal && G.tanks[i].alive) foes++;
+  if(foes === 0) campWaveClear();
+}
+
+function campWaveClear(){
+  if(!G || !CAM || CAM.picking) return;
+  var hero = campHero();
+  CAM.kills = hero ? (hero.kills | 0) : CAM.kills;
+  if(CAM.wave >= CAM.waves){ campWin(); return; }
+  CAM.picking = true;
+  running = false;
+  setTimeout(function(){ if(CAM && CAM.picking) campShowPick(); }, 520);
+}
+
+/* ---- 波间三选一 ---- */
+function campShowPick(){
+  var pool = CAM_UP_POOL.slice(), pick = [];
+  while(pick.length < 3 && pool.length) pick.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+  CAM_PICK = pick;
+  var row = $('pickRow'), html = '';
+  for(var i=0;i<pick.length;i++){
+    html += '<div class="pickCard" data-k="' + pick[i].k + '"><b>' + pick[i].nm + '</b><i>' + pick[i].sub + '</i></div>';
+  }
+  if(row) row.innerHTML = html;
+  var pt = $('pickTitle'); if(pt) pt.textContent = '第 ' + CAM.wave + ' 波 清 空';
+  show('wavePick');
+  sfxTap();
+}
+function campApplyPick(k){
+  if(!CAM) return;
+  var hero = campHero();
+  if(k === 'dmg'){ CAM.up.dmgN = (CAM.up.dmgN || 0) + 1; if(hero) hero.dmgUp = CAM.up.dmgN; }
+  else if(k === 'speed'){ CAM.up.spdMul = (CAM.up.spdMul || 1) * 1.15; if(hero) hero.spdMul = CAM.up.spdMul; }
+  else if(k === 'heal'){ CAM.up.heal = 1; if(hero) hero.hp = P.hp; }
+  else if(k === 'shield'){ CAM.up.shield = 1; if(hero) hero.shield = Math.max(hero.shield || 0, 3000); }
+  hide('wavePick');
+  CAM.picking = false;
+  campSpawnWave(CAM.wave + 1);
+  running = true;
+  sfxTap();
+}
+
+/* ---- 结算 ---- */
+function campWin(){
+  if(!G || !CAM) return;
+  G.over = true; running = false;
+  var hero = campHero();
+  CAM.kills = hero ? (hero.kills | 0) : CAM.kills;
+  CAM.deaths = CAM.deaths | 0;
+  var now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+  var sec = Math.max(1, (now - CAM.t0) / 1000);
+  var grade = 'B';
+  if(CAM.deaths === 0 && sec <= 180) grade = 'S';
+  else if(CAM.deaths <= 1) grade = 'A';
+  var save = campSaveGet(), rank = { S:3, A:2, B:1 };
+  if(!save[CAM.level.id] || (rank[grade] || 0) > (rank[save[CAM.level.id]] || 0)){
+    save[CAM.level.id] = grade; campSaveSet(save);
+  }
+  var tt = $('campResTitle');
+  tt.textContent = '通 关'; tt.style.color = '#7fe0a0'; tt.style.webkitTextFillColor = '#7fe0a0';
+  $('campResSub').innerHTML = CAM.level.id + ' ' + CAM.level.name
+    + ' · 评级 <b style="color:#ffd76a">' + grade + '</b><br>'
+    + '用时 ' + fmtClock(sec) + ' · 击倒 ' + CAM.kills + ' 辆 · 阵亡 ' + CAM.deaths + ' 次';
+  $('campResRank').innerHTML = '';
+  $('campResAgain').textContent = '再来一次';
+  setTimeout(function(){ if(CAM) { hideRoundTip(); show('campRes'); sfxWin(); } }, 620);
+}
+
+function campFail(){
+  if(!G || !CAM) return;
+  G.over = true; running = false;
+  CAM.dead = true;
+  var hero = campHero();
+  CAM.kills = hero ? (hero.kills | 0) : CAM.kills;
+  CAM.deaths = (CAM.deaths | 0) + 1;   /* 重试会重建英雄对象，阵亡次数只能记在 CAM 上 */
+  var tt = $('campResTitle');
+  tt.textContent = '阵 亡'; tt.style.color = '#ff8b7a'; tt.style.webkitTextFillColor = '#ff8b7a';
+  $('campResSub').innerHTML = CAM.level.id + ' ' + CAM.level.name + ' · 倒在第 ' + CAM.wave + ' 波<br>'
+    + '击倒 ' + CAM.kills + ' 辆 · 重试会从第 ' + CAM.wave + ' 波重新开始，已选升级保留';
+  $('campResRank').innerHTML = '';
+  $('campResAgain').textContent = '重 试 本 波';
+  setTimeout(function(){ if(CAM) { hideRoundTip(); show('campRes'); sfxLose(); } }, 720);
+}
+
+/* 失败后重开当前波：CAM.wave 保持不变，newRound 会按它重新刷这一波 */
+function campRetryWave(){
+  if(!CAM) return;
+  var k = CAM.kills | 0, d = CAM.deaths | 0;
+  CAM.dead = false; CAM.picking = false;
+  hide('campRes'); hide('wavePick');
+  newRound(); resetHUD();
+  /* newRound 会重建英雄对象，把进度还回去，否则重试后战果被清零 */
+  var h = campHero(); if(h){ h.kills = k; h.deaths = d; }
+}
+
+/* ---- 事件绑定 ---- */
+if($('btnCampaign')) $('btnCampaign').addEventListener('click', function(){ campaignEnter(); });
+if($('campBack')) $('campBack').addEventListener('click', function(){ sfxTap(); campaignExit(); });
+if($('campLvList')) $('campLvList').addEventListener('click', function(e){
+  var el = e.target.closest('.campLv'); if(!el) return;
+  campaignStart(parseInt(el.getAttribute('data-i'), 10) || 0);
+});
+if($('pickRow')) $('pickRow').addEventListener('click', function(e){
+  var el = e.target.closest('.pickCard'); if(!el) return;
+  campApplyPick(el.getAttribute('data-k'));
+});
+if($('campResAgain')) $('campResAgain').addEventListener('click', function(){
+  if(!CAM) return;
+  if(CAM.dead) campRetryWave();
+  else campaignStart(CAM.lvIdx);
+});
+if($('campResMenu')) $('campResMenu').addEventListener('click', function(){ sfxTap(); campaignExit(); });
+
 $('btnBot').addEventListener('click', function(){
   fsAuto(); mode = 'bot'; hide('menu'); sessionReset(); newRound(); resetHUD();
 });
@@ -8184,6 +8520,8 @@ $('btnQuit').addEventListener('click', function(){
   if(!keep) SESSION.active = false;
   if(!keep) netLeaveNotice();
   paused = false; running = false; G = null;
+  /* 战役没有"房间可回"，退出去就把关卡状态一起清掉，别残留一个 mode='campaign' */
+  if(mode === 'campaign'){ mode = 'menu'; CAM = null; }
   if(typeof wakeOff === 'function') wakeOff(); if(typeof fsOff === 'function') fsOff();
   hide('paused'); show('menu');
   if(keep) updateResumeBtn();
@@ -8439,7 +8777,7 @@ function updateReloadBtn(){
 }
 
 function resetHUD(){
-  $('n1').textContent = (mode === 'bot' || mode === 'net') ? '你' : '1P';
+  $('n1').textContent = (mode === 'bot' || mode === 'net' || mode === 'campaign') ? '你' : '1P';
   $('n2').textContent = mode === 'net' ? '对方' : '2P';
   $('row2').style.display = (mode === 'duo') ? 'flex' : 'none';
   hudCache = '';
