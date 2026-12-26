@@ -24,6 +24,8 @@ APP_DIR="${APP_DIR:-/opt/app/games/lighttank}"
 RUN_USER="${RUN_USER:-okppt}"
 SVC="${SVC:-lighttank}"
 PORT="${PORT:-8888}"
+# 公网入口（经 nginx）。设成空字符串可跳过公网体检：PUBLIC_BASE= sudo ./update.sh
+PUBLIC_BASE="${PUBLIC_BASE-https://games.okppt.cc/arcade/lighttank}"
 BACKUP_DIR="$APP_DIR/backups"
 KEEP=10
 
@@ -74,6 +76,37 @@ health() {
     c_bad "  ✗ WebSocket 没回 101"; ws_ok=0
   fi
   rm -f "$hdrf"
+
+  # 4) 公网链路（经 nginx）：本机全绿但反代没配，玩家看到的照样是 404，
+  #    所以这一项要单独测。它不是补丁的问题，只提示，不触发回滚。
+  if [ -n "${PUBLIC_BASE:-}" ]; then
+    local pc wc
+    # 注意：curl 失败时 -w 仍会打印 000，所以不能再 `|| echo 000`（会拼成 000000）
+    pc=$(curl -s -o /dev/null -w '%{http_code}' --max-time 8 "$PUBLIC_BASE/api/ping" 2>/dev/null) || pc=000
+    case "$pc" in
+      200) c_ok "  ✓ 公网 api/ping 正常（$PUBLIC_BASE/api/ping）" ;;
+      000) c_info "  · 公网链路未测（域名没解析到本机 / 本机出网受限）" ;;
+      *)   c_bad "  ✗ 公网 api/ping 返回 $pc —— nginx 没把 /arcade/lighttank/api/ 转给 127.0.0.1:$PORT"
+           c_info "    本机链路是通的，所以补丁没问题；要改的是 nginx（见 DEPLOY.md 第九节「公网 404」）" ;;
+    esac
+    local wkey whdr="/tmp/.lt_pws_$$"
+    wkey=$(head -c 16 /dev/urandom | base64)
+    curl -s -i -N --http1.1 --max-time 4 \
+        -H "Connection: Upgrade" -H "Upgrade: websocket" \
+        -H "Sec-WebSocket-Version: 13" -H "Sec-WebSocket-Key: $wkey" \
+        "$PUBLIC_BASE/ws" > "$whdr" 2>/dev/null || true
+    if head -1 "$whdr" 2>/dev/null | grep -q "101"; then
+      c_ok "  ✓ 公网 WebSocket 101 正常（联机走自建中继）"
+    elif head -1 "$whdr" 2>/dev/null | grep -q "404"; then
+      c_bad "  ✗ 公网 /ws 返回 404 —— 联机会退回公共 MQTT 中转（往返 600ms 起，这就是卡的原因之一）"
+    elif [ "$pc" != "000" ]; then
+      c_bad "  ✗ 公网 /ws 没有回 101（不是 404，可能是 502：后端没起或端口不对）"
+    else
+      c_info "  · 公网 /ws 未测（同上，域名不可达）"
+    fi
+    rm -f "$whdr"
+  fi
+
   [ "$ping_ok$ver_ok$ws_ok" = "111" ]
 }
 

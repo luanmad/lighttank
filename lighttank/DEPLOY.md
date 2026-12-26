@@ -334,6 +334,7 @@ du -sh /opt/app/games/lighttank/tank.db*
 | 页面 404 | `curl -sI .../arcade/lighttank/` | 片段没 include；或 server 块里已有 `/arcade/` 冲突规则；`nginx -t` 看有没有 duplicate location |
 | 页面 200 但一片空白 | 浏览器控制台 | 多半是 `index.html` 传坏（大小应为 1.0 MB 左右）或 `charset` 没设成 utf-8 |
 | 页面能开，但一直显示「本地服务器：未连接」 | `curl .../arcade/lighttank/api/ping` | api location 没配 / `proxy_pass` 少了结尾斜杠（`/api` 与 `/api/` 差别很大）；或 server.py 没起 |
+| **页面正常、`/api/ping` 却返回 nginx 的 404** | `nginx -T \| grep -n "arcade/lighttank" -A6` | nginx 只配了页面和 `/ws`，缺 `/arcade/lighttank/api/` 段（或 snippet 是旧版没 include 进来）。三条 location 缺一条就少一块功能，见下方 9.1 |
 | 502 Bad Gateway | `systemctl status lighttank`、`ss -lntp \| grep 8888` | 服务没起 / 端口被占 / `ReadWritePaths` 权限不对导致启动即崩（看 `logs/server.err.log`） |
 | WS 握手不是 101 | 上面第 7 条验收命令 | 少了 `Upgrade`/`Connection` 头；或上游是 https 而 proxy_pass 写了 http（反之亦然）；或中间还有一层 CDN 没开 WS |
 | 联机很卡、双方不同步 | 房间页底部是否「已连接」 | WS 没通，退回公共 MQTT 了（公网 broker 排队，往返几百毫秒）。修通 WS 即恢复 |
@@ -341,6 +342,52 @@ du -sh /opt/app/games/lighttank/tank.db*
 | 客端看不到连杀大字/音效 | 是否同一版本 | v1226p 起才修好客端连杀；确认两端都刷新到 v1.0.0（页面左下角有版本号） |
 | `unable to open database file` | `ls -l tank.db*` | 属主不是 okppt；或 `ProtectSystem=strict` 但 `ReadWritePaths` 没包含安装目录 |
 | `Address already in use` | `ss -lntp \| grep 8888` | 手工跑的那次还没退，或旧进程残留：`pkill -f 'server.py --host 127.0.0.1'` |
+
+### 9.1 补齐缺的反代段（页面能开但接口/联机不通）
+
+判断原则：`/arcade/lighttank/` 下有三条 location，各自负责一块，**少一条就少一块功能**：
+
+| location | 管什么 | 少了会怎样 |
+|---|---|---|
+| `= /arcade/lighttank/index.html` | 页面本体 | 页面 404 或白屏 |
+| `= /arcade/lighttank/ws` | 联机中继 | 联机退回公共 MQTT，往返 600ms 起，画面明显落后 |
+| `/arcade/lighttank/api/` | 房间列表 / 战绩 / ping | `api/ping` 404，在线房间和排行榜不可用；`update.sh` 的公网体检会报警 |
+
+补法（三分钟，不动页面和 WS 的现有配置就不会掉线）：
+
+```bash
+# 0. 先看现状，别盲改（把命中的 location 打出来）
+nginx -T 2>/dev/null | grep -n "arcade/lighttank" -A 6
+
+# 1. 备份当前配置
+sudo cp /etc/nginx/snippets/lighttank.conf /root/lighttank.conf.bak.$(date +%Y%m%d-%H%M%S) 2>/dev/null || true
+
+# 2. 用仓库里最新的片段覆盖（模板是完整的，三条 location 都有）
+sudo cp /opt/app/games/lighttank/deploy/lighttank-nginx.conf /etc/nginx/snippets/lighttank.conf
+
+# 3. 语法检查（报 duplicate location 说明 server 块里已有 /arcade/ 规则，先合并再继续）
+sudo nginx -t
+
+# 4. 只在第 3 步通过时 reload（reload 不会断已有 WS 连接，但保险起见别在开局时做）
+sudo systemctl reload nginx
+
+# 5. 验收：三个都必须是 200 / 101
+curl -s -o /dev/null -w "page %{http_code}\n" https://games.okppt.cc/arcade/lighttank/
+curl -s -o /dev/null -w "api  %{http_code}\n" https://games.okppt.cc/arcade/lighttank/api/ping
+curl -s -i -N --max-time 3 --http1.1 \
+  -H "Connection: Upgrade" -H "Upgrade: websocket" \
+  -H "Sec-WebSocket-Version: 13" -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" \
+  https://games.okppt.cc/arcade/lighttank/ws | head -1      # 必须是 101
+```
+
+> `curl` 测 WS 的退出码是 28（101 之后连接不关，curl 一直等到超时），**这不代表失败**，只看第一行是不是 `101`；也不要把它放进 `set -o pipefail` 的管道里。
+
+补完再跑一次体检确认：
+
+```bash
+sudo bash /opt/app/games/lighttank/deploy/update.sh --check
+# 期望看到：✓ 公网 api/ping 正常 / ✓ 公网 WebSocket 101 正常（联机走自建中继）
+```
 
 ---
 
