@@ -805,7 +805,7 @@
 <div id="aimKnob"></div>
 <div id="fireHint">按住开火</div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.10</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.11</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -1280,7 +1280,7 @@ var CAMPAIGN_MAPS = {
     '=......=......=.....=',
     '=......=..#...=.....=',
     '=....#.3......3.....=',
-    '=....#.3...#..3.....=',
+    '=....#.3......3.....=',
     '=....#.3......3.....=',
     '=......=..#...=.....=',
     '=......=......=.....=',
@@ -1509,7 +1509,7 @@ function updatePickups(dt){
       var pk = G.pickups[j];
       var dx = t.x - pk.x, dy = t.y - pk.y;
       if(dx*dx + dy*dy > PICKUP_R * PICKUP_R) continue;
-      if(pk.type === 'hp' && t.hp >= (P.hp | 0 || 3)) continue;
+      if(pk.type === 'hp' && t.hp >= hpMaxOf(t)) continue;
       applyPickup(t, pk.type);
       G.pickups.splice(j,1);
       G.pkEvt = [ t.pid || ('t' + t.id), pk.type, ++G.pkEvtSeq ];
@@ -1520,7 +1520,7 @@ function updatePickups(dt){
 
 function applyPickup(t, type){
   if(type === 'hp'){
-    t.hp = Math.min((P.hp | 0) || 3, t.hp + 1);
+    t.hp = Math.min(hpMaxOf(t), t.hp + 1);
     hitRing(t.x, t.y, '#5ef2a0', true);
   } else if(type === 'ammo'){
     if(typeof t.pool === 'number'){
@@ -1739,9 +1739,11 @@ function newRound(){
     /* 出生点：检查点那一段的最左边找一块空地（段2 的 x=9 常有墙，得让一下） */
     var _hs = campFindSpawn(_ck);
     var _hero = makeTank(1, _hs[0], _hs[1], TEAM_A[0], false, '你', true, 0);
+    _hero.hpMax = CAMP_HERO_HP;
+    _hero.hp = CAMP_HERO_HP;
     /* 备弹：有检查点就接着检查点的量，没有就用本关开局量 */
     _hero.pool = Math.max(0, (CAM.ck && typeof CAM.ck.pool === 'number') ? CAM.ck.pool : CAM.pool);
-    if(CAM.ck && typeof CAM.ck.hp === 'number') _hero.hp = Math.max(1, Math.min((P.hp | 0) || 3, CAM.ck.hp));
+    if(CAM.ck && typeof CAM.ck.hp === 'number') _hero.hp = Math.max(1, Math.min(CAMP_HERO_HP, CAM.ck.hp));
     /* 战役内的成长只挂在这辆车上，绝不写回 P（那是 PVP 的全局参数表） */
     _hero.dmgUp = (CAM.up.dmgN || 0);
     _hero.spdMul = (CAM.up.spdMul || 1);
@@ -3197,6 +3199,13 @@ function stepBullets(dt){
       b.dist += Math.abs(sdt) * Math.sqrt(b.vx*b.vx + b.vy*b.vy);
       var _px0 = b.x, _py0 = b.y;          // 这一小步的起点，用来做线段判定（别只测终点）
       b.x = nx; b.y = ny;
+      /* 战役射程：飞满 CAMP_RANGE 格就自毁（打空气，不伤任何东西）。
+         玩家在段1 最多够到 x≈9，够不着 x=14 的第二道门，必须真的往前走。 */
+      if(mode === 'campaign' && b.dist > CAMP_RANGE){
+        burst(b.x, b.y, 3, '#7f93a6');
+        dead = true;
+        break;
+      }
 
       // 坦克
       var ownTk = null;
@@ -3244,6 +3253,14 @@ function stepBullets(dt){
           var _co = G.cores[_ci];
           if(!_co.alive) continue;
           if(Math.abs(b.x - _co.x) < 0.66 && Math.abs(b.y - _co.y) < 0.66){
+            /* 核心目标有重型掩体：玩家还没推进到它那一段时，炮弹被护盾吃掉、不掉血。
+               不然破完第一道门就能从段2 隔空狙击它，"必须推到跟前"就成了一句空话。 */
+            var _heroT = (typeof campHero === 'function') ? campHero() : null;
+            if(_heroT && _heroT.alive && campZoneOf(_heroT.x) < campZoneOf(_co.x)){
+              burst(b.x, b.y, 8, '#8fd0ff');
+              if(typeof campShieldTip === 'function') campShieldTip();
+              dead = true; break;
+            }
             burst(b.x, b.y, 10, '#ffe9a8');
             campHitCore(_ci);
             dead = true; break;
@@ -3285,9 +3302,37 @@ function botInput(t, dt){
     var hz = campZoneOf(foe.x);
     /* 只有玩家推进到"我这一段"才动。玩家还在上一段、隔着一道门时，
        我原地警戒（只转炮口），不会隔着门跟你对射，也不会挤在门口堵着。 */
-    if(hz !== t.guard.z){
+    /* 注意：绝不跨段。哪怕挨了打，也不会追到上一段去 ——
+       一旦能跨段，"分区驻守"就变成了"全图追杀"，和普通对战没区别了。
+       跨段打不到它（子弹会被闸门吃掉），所以"同段才会挨打"这件事本身是自洽的。
+
+       还有一条交战半径：同段但离得远，它仍在阵地上巡逻不追。
+       否则玩家刚出生、还在段1 的最左边，段1 的守军就一路压过来 ——
+       那又变成"一出生就被围"，玩家没有"我决定什么时候开打"的主动权。 */
+    var _hd = Math.sqrt((foe.x-t.x)*(foe.x-t.x) + (foe.y-t.y)*(foe.y-t.y));
+    if(hz !== t.guard.z || _hd > (t.guard.r || 6.2)){
       t.awake = 0;
-      return { x:0, y:0, fire:false, aimAng: Math.atan2(foe.y - t.y, foe.x - t.x) };
+      /* 没激活 ≠ 站着不动。在守位周围慢慢绕圈，炮口一直朝着玩家 ——
+         玩家隔着门看过去是"阵地上有人在走动、在盯着你"，不是一排木头桩。
+         （之前这里是彻底静止，用户反馈"坦克不怎么会动"。） */
+      var _aimA = Math.atan2(foe.y - t.y, foe.x - t.x);
+      /* 隔着门不跟你对射，但门开了、你在射程里，它会打 —— 阵地上的人看得见你就会开火。
+         射程（CAMP_RANGE）在这里同样生效，所以你在出生点它够不着。 */
+      var _fl = los(t.x, t.y, foe.x, foe.y);
+      var _canFire = _fl && _hd < CAMP_RANGE - 0.6;
+      if(t.hold) return { x:0, y:0, fire:_canFire, aimAng:_aimA };
+      if(t.patrolPh == null) t.patrolPh = Math.random() * 6.283;
+      t.patrolPh += dt * 0.62;
+      var _ptx = t.guard.x + Math.cos(t.patrolPh) * 1.9;
+      var _pty = t.guard.y + Math.sin(t.patrolPh * 1.27) * 1.9;
+      var _pdx = _ptx - t.x, _pdy = _pty - t.y;
+      var _pl = Math.sqrt(_pdx*_pdx + _pdy*_pdy);
+      if(_pl < 0.22) return { x:0, y:0, fire:_canFire, aimAng:_aimA };
+      if(hitMap(t.x + _pdx/_pl*0.55, t.y + _pdy/_pl*0.55, tankMoveR(t) + 0.06)){
+        t.patrolPh += 2.3;                                  // 撞墙就换个方向绕
+        return { x:0, y:0, fire:_canFire, aimAng:_aimA };
+      }
+      return { x:_pdx/_pl*0.42, y:_pdy/_pl*0.42, fire:_canFire, aimAng:_aimA };
     }
     t.awake = 1;
     var _gd = len(t.x - t.guard.x, t.y - t.guard.y);
@@ -3359,8 +3404,15 @@ function botInput(t, dt){
   // 开火：对准 + 有视线
   var aimAng = Math.atan2(want.y, want.x);
   var diff = Math.abs(((aimAng - ang + Math.PI*3) % (Math.PI*2)) - Math.PI);
-  var fire = clear && diff < 0.22 && dist < 15 && Math.random() < 0.9;
-
+  var _maxD = t.guard ? (CAMP_RANGE - 0.6) : 15;   // 驻守单位跟玩家同一个射程
+  var fire = clear && diff < 0.22 && dist < _maxD && Math.random() < 0.9;
+  /* 战役驻守单位给一点瞄准误差和开火间隙：它们是"阵地守军"，
+     不该像靶场电控枪一样每发都钉在玩家车身上（玩家 5 血也扛不住三台完美命中）。
+     PVP 的机器人手感一点不动。 */
+  if(t.guard){
+    if(fire && Math.random() > 0.74) fire = false;
+    return {x:want.x, y:want.y, fire:fire, aimAng: ang + (Math.random() - 0.5) * 0.11};
+  }
   return {x:want.x, y:want.y, fire:fire};
 }
 
@@ -8231,7 +8283,7 @@ function drawTank(t, s){
   if(!t.isLocal && !SPEC_HUD) return;
   var hpw = r*1.7, hph = Math.max(2.5, s*0.07);
   var hy = cy - r*1.72;
-  var hpf = Math.max(0, t.hp) / P.hp;
+  var hpf = Math.max(0, t.hp) / hpMaxOf(t);
   ctx.fillStyle = 'rgba(4,12,20,.9)';
   ctx.fillRect(cx - hpw/2 - 1, hy - 1, hpw + 2, hph + 2);
   ctx.fillStyle = 'rgba(' + rgb + ',1)';
@@ -8526,14 +8578,13 @@ var CAM_SAVE_KEY = 'tank_campaign_v1';
 var CAM_LEVELS = [
   { id:'1-1', name:'边 卡', map:'A', pool: 46, gates:[4,4],
     brief:'打穿两道闸门，拆掉最里侧的指挥塔。',
-    cores:[ { x:17.5, y:10.5, hp:8, nm:'指 挥 塔' } ],
+    cores:[ { x:17.5, y:10.5, hp:6, nm:'指 挥 塔' } ],
     supply:[ { x:3.5, y:10.5, t:'hp' }, { x:9.5, y:7.5, t:'ammo' }, { x:12.5, y:7.5, t:'ammo' } ],
     posts:[
       { x:5.5, y:3.5,  z:1, k:'assault' },
       { x:5.5, y:16.5, z:1, k:'assault' },
       { x:10.5, y:4.5,  z:2, k:'heavy' },
-      { x:10.5, y:16.5, z:2, k:'assault' },
-      { x:12.5, y:10.5, z:2, k:'turret' },
+      { x:12.5, y:15.0, z:2, k:'turret' },
       { x:18.5, y:4.5,  z:3, k:'assault' },
       { x:18.5, y:16.5, z:3, k:'assault' }
     ] },
@@ -8544,13 +8595,9 @@ var CAM_LEVELS = [
             { x:17.5, y:15.5, hp:5, nm:'发 电 机 乙' } ],
     supply:[ { x:3.5, y:10.5, t:'hp' }, { x:12.5, y:1.5, t:'ammo' } ],
     posts:[
-      { x:5.5, y:10.5, z:1, k:'assault' },
-      { x:10.5, y:10.5, z:2, k:'heavy' },
-      { x:10.5, y:6.5,  z:2, k:'assault' },
-      { x:10.5, y:14.5, z:2, k:'assault' },
-      { x:13.5, y:10.5, z:2, k:'turret' },
-      { x:16.5, y:8.5,  z:3, k:'assault' },
-      { x:16.5, y:12.5, z:3, k:'heavy' }
+      { x:5.5, y:3.5, z:1, k:'assault' },
+      { x:13.5, y:16.0, z:2, k:'turret' },
+      { x:16.5, y:8.5,  z:3, k:'assault' }
     ] },
 
   { id:'1-3', name:'要 塞', map:'C', pool: 60, gates:[5,5],
@@ -8558,12 +8605,10 @@ var CAM_LEVELS = [
     cores:[],
     supply:[ { x:3.5, y:10.5, t:'ammo' }, { x:10.5, y:9.5, t:'ammo' }, { x:12.5, y:13.5, t:'hp' } ],
     posts:[
-      { x:4.5, y:4.5,  z:1, k:'assault' },
-      { x:4.5, y:15.5, z:1, k:'assault' },
+      { x:4.5, y:2.5,  z:1, k:'assault' },
+      { x:4.5, y:17.5, z:1, k:'assault' },
       { x:10.5, y:4.5, z:2, k:'heavy' },
-      { x:11.5, y:12.5, z:2, k:'heavy' },
-      { x:12.5, y:6.5, z:2, k:'assault' },
-      { x:9.5, y:9.5,  z:2, k:'turret' },
+      { x:12.5, y:4.5,  z:2, k:'turret' },
       { x:16.5, y:6.5,  z:3, k:'assault' },
       { x:16.5, y:14.5, z:3, k:'assault' }
     ],
@@ -8576,8 +8621,18 @@ var CAM_LEVELS = [
 var CAMP_UNIT = {
   assault: { nm:'突 击', hp:3, spdMul:1.25, coolMul:0.85, col:null,     hold:0 },
   heavy:   { nm:'重 装', hp:6, spdMul:0.68, coolMul:1.45, col:'#c98a3c', hold:0 },
-  turret:  { nm:'炮 台', hp:5, spdMul:0.10, coolMul:0.70, col:'#9a6ad0', hold:1 }
+  turret:  { nm:'炮 台', hp:5, spdMul:0.10, coolMul:1.05, col:'#9a6ad0', hold:1 }
 };
+/* 战役炮弹射程（格）。对战里没有这条，全图对穿是正常的；
+   战役必须有：否则玩家一出场就站在出生点往右一路轰，闸门和核心隔着两段也能打掉，
+   "往里推"直接退化成"站桩狙击"，整关的地图和敌人就白做了。 */
+var CAMP_RANGE = 7.6;
+/* 战役里玩家的血量。PVP 是 3 血、被打死就换一局；战役一关要连打三段、
+   还要顶着驻守火力破门拆核心，3 血根本走不到第三段。只加战役，不动 PVP。 */
+var CAMP_HERO_HP = 8;
+
+/* 车的血量上限：普通对战车没有 hpMax 字段，退回全局 P.hp（行为与改动前完全一致） */
+function hpMaxOf(t){ return (t && (t.hpMax | 0)) ? (t.hpMax | 0) : ((P.hp | 0) || 3); }
 var CAM_UP_POOL = [
   { k:'dmg',    nm:'穿 甲 弹',    sub:'主炮伤害 +1（立刻生效）' },
   { k:'speed',  nm:'涡 轮 增 压', sub:'移动速度 +15%（本关常驻）' },
@@ -8695,7 +8750,7 @@ function campGateOpen(ga){
   var hero = campHero();
   /* 检查点：过了几道门 + 当时还剩多少血多少弹。死了从这道门后面重开，不用从头再来 */
   CAM.ckGate = ga.idx + 1;
-  CAM.ck = { hp: hero ? hero.hp : ((P.hp | 0) || 3), pool: hero ? (hero.pool | 0) : 0 };
+  CAM.ck = { hp: hero ? hero.hp : CAMP_HERO_HP, pool: hero ? (hero.pool | 0) : 0 };
   campTip('第 ' + (ga.idx + 1) + ' 道防线已破 · 进入第 ' + Math.min(3, ga.idx + 2) + ' 段', '#7fe0a0');
   /* 突破一道门 = 一次补给空投。
      最后一道门后面是核心区（或 Boss），选完这次再进去，不然刚破门就被夹击。 */
@@ -8757,6 +8812,15 @@ function campTip(text, col){
   _pickTipT = setTimeout(function(){ el.className = ''; }, 1700);
 }
 
+/* 核心目标被护盾挡住时的提示（节流 1.4 秒，别每发子弹都弹一次） */
+var _shieldTipT = 0;
+function campShieldTip(){
+  var now = performance.now();
+  if(now - _shieldTipT < 1400) return;
+  _shieldTipT = now;
+  campTip('装 甲 遮 蔽 · 推 到 跟 前 才 打 得 穿', '#8fd0ff');
+}
+
 /* ---- 驻守：玩家现在在第几段（x 落在哪一段的范围内） ---- */
 function campZoneOf(x){
   for(var i=0;i<CAMP_ZONE_X.length;i++){
@@ -8791,13 +8855,19 @@ function campSpawnPosts(){
     e.coolMul = ud.coolMul;
     if(ud.hold) e.hold = 1;
     if(pd.k === 'heavy') e.r = 0.5;    /* 重装：视觉和受击都大一圈，硬吃一发也不倒 */
-    e.guard = { x: pd.x, y: pd.y, z: (pd.z | 0) || 1, leash: pd.leash || 6.0 };
+    /* r = 交战半径：玩家进到这个距离内它才脱离巡逻、开始迎击。
+       炮台给得更大（它是远程火力点，作用是把玩家从掩体后赶出来）。 */
+    /* leash 收得很紧（3.4 格）：守卫是"钉在阵地上的"，不会一路追着玩家满图跑。
+       段宽只有 6 格，leash 给 6 格就等于"追到天涯"——玩家甩不掉，只能贴脸对枪，
+       那又变回"一打四"。收紧后玩家可以打一阵、退开、绕过去拆核心。 */
+    e.guard = { x: pd.x, y: pd.y, z: (pd.z | 0) || 1, leash: pd.leash || 3.4,
+                r: pd.r || (ud.hold ? 8.5 : 6.2) };
     e.awake = 0;
     G.tanks.push(e);
   }
   var hero = campHero();
   if(hero && hero.alive){
-    if(CAM.up.heal) hero.hp = P.hp;
+    if(CAM.up.heal) hero.hp = hpMaxOf(hero);
     if(CAM.up.shield) hero.shield = Math.max(hero.shield || 0, 3000);
   }
 }
@@ -9033,7 +9103,7 @@ function campApplyPick(k){
   var hero = campHero();
   if(k === 'dmg'){ CAM.up.dmgN = (CAM.up.dmgN || 0) + 1; if(hero) hero.dmgUp = CAM.up.dmgN; }
   else if(k === 'speed'){ CAM.up.spdMul = (CAM.up.spdMul || 1) * 1.15; if(hero) hero.spdMul = CAM.up.spdMul; }
-  else if(k === 'heal'){ CAM.up.heal = 1; if(hero) hero.hp = P.hp; }
+  else if(k === 'heal'){ CAM.up.heal = 1; if(hero) hero.hp = hpMaxOf(hero); }
   else if(k === 'shield'){ CAM.up.shield = 1; if(hero) hero.shield = Math.max(hero.shield || 0, 3000); }
   /* 顺便把备弹补一点：突破一道门就有一点补给，不然弹药池会把节奏卡死 */
   if(hero && typeof hero.pool === 'number') hero.pool += 12;
@@ -9730,9 +9800,9 @@ function ammoText(t){
   if(t.reload > 0) return '换弹 ' + (t.reload/1000).toFixed(1) + 's';
   return '弹 ' + t.ammo + '/' + P.ammo;
 }
-function hearts(t){ return t.hp + '/' + P.hp + '/' + (t.alive?1:0); }
+function hearts(t){ return t.hp + '/' + hpMaxOf(t) + '/' + (t.alive?1:0); }
 function heartsHTML(t){
-  var full = Math.max(0, t.hp), total = Math.max(full, P.hp);
+  var full = Math.max(0, t.hp), total = Math.max(full, hpMaxOf(t));
   var out = '';
   /* \uFE0E 文本变体选择符：强制按“文字”渲染心形，别让安卓把它当彩色 emoji（emoji 永远红/彩色、不吃 color） */
   for(var i=0;i<total;i++){
