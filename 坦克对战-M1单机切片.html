@@ -744,7 +744,7 @@
 <div id="aimKnob"></div>
 <div id="fireHint">按住开火</div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.6</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.7</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -2231,9 +2231,12 @@ function sfxStreak(n){
          : (n === 5) ? 'pentakill'
          : (n === 1) ? 'firstblood' : ('streak' + n);
   if(playSmp(nm, 0, 1)){
-    if(n >= 5 && G && !G.ubiDone){
-      G.ubiDone = 1;                      /* 记在局上：一局只收一次尾 */
-      setTimeout(function(){ sfxUnbelievable(); }, 1500);
+    if(n >= 5 && !(G && G.ubiDone)){
+      if(G) G.ubiDone = 1;                /* 记在局上：一局只收一次尾 */
+      /* 尾音不能再用 setTimeout：五杀那一下主线程正在爆炸/震屏/快照的高峰，
+         定时器会被推迟（实测卡 2 秒时尾音从 1500ms 变成 2031ms，手机上就被听成没响）。
+         改成排进 AudioContext 音频时钟，音频线程照点起音。only 兜底才退 setTimeout。 */
+      if(!ubiQueue(1.5)) setTimeout(function(){ sfxUnbelievable(); }, 1500);
     }
     return;
   }
@@ -3588,7 +3591,10 @@ function playSmp(name, pan, att, cfg){
     half = true;
   }
   SFX.smpT[name] = tn;
-  var t0 = SFX.ctx.currentTime;
+  /* c.at = 指定起音时刻（AudioContext 时钟）。排"等一下再响"的音效必须用它，
+     不能用 setTimeout —— 主线程一卡（手机上五杀那一下正好在渲染/爆炸/快照的高峰）
+     setTimeout 就会被推迟，音就跟画面脱节了。音频时钟由音频线程调度，主线程卡死也照响。 */
+  var t0 = (c.at != null) ? Math.max(c.at, SFX.ctx.currentTime) : SFX.ctx.currentTime;
   var src = SFX.ctx.createBufferSource();
   src.buffer = buf;
   var rate = (c.rate || 1) * (1 + (Math.random() - 0.5) * 2 * (c.jit || 0));
@@ -3622,6 +3628,37 @@ function sfxUnbelievable(){
   audioInit();
   if(!SFX.ctx || !SFX.on) return;
   playSmp('unbelievable', 0, 1);
+}
+/* 把 unbelievable 排在 delay 秒后、由音频时钟起音（不依赖主线程定时器）。
+   样本还没解码完时先等解码，解码好再按原定时刻补，最多等 4 秒；
+   期间有更新的排程就以新的为准（seq 变化即作废旧排程）。返回 false 表示这次排不上。 */
+var UBI_SEQ = 0;
+function ubiQueue(delay){
+  audioInit();
+  if(!SFX.ctx || !SFX.on) return false;
+  try{ if(SFX.ctx.state === 'suspended' && SFX.ctx.resume) SFX.ctx.resume(); }catch(e){}
+  if(typeof loadSamples === 'function') loadSamples();
+  var d = (typeof delay === 'number' && delay > 0) ? delay : 1.5;
+  var at = SFX.ctx.currentTime + d;
+  var seq = ++UBI_SEQ;
+  var fire = function(){
+    if(seq !== UBI_SEQ) return true;                      /* 被更新的排程取代，别抢 */
+    if(!SFX.ctx || !SFX.on) return true;
+    if(!SFX.buf.unbelievable) return false;                /* 还没解码好：继续等 */
+    var c = SMP_CFG.unbelievable; if(!c) return true;
+    var cfg = {}, k;
+    for(k in c) if(c.hasOwnProperty(k)) cfg[k] = c[k];
+    cfg.at = Math.max(SFX.ctx.currentTime + 0.01, at);     /* 已经错过就立刻补，不拖 */
+    playSmp('unbelievable', 0, 1, cfg);
+    return true;
+  };
+  if(fire()) return true;
+  var n = 0;
+  var iv = setInterval(function(){
+    n++;
+    if(fire() || n > 67) clearInterval(iv);                /* 最多等约 4 秒 */
+  }, 60);
+  return true;
 }
 function sfxBoom(pan, att, style){
   audioInit();

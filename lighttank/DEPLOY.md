@@ -902,3 +902,68 @@ sudo bash /opt/app/games/lighttank/deploy/update.sh /tmp/lighttank-v1.0.6.tar.gz
 ```
 
 前端文件也更新了（`index.html` / `坦克对战.html`）—— 这次是纯前端改动，`server.py` 没动。
+
+---
+
+### 15.12 v1.0.7：五杀尾音 unbelievable 听不到
+
+#### 现象
+
+手机上联机打出五杀，`pentakill` 播报了，但紧接着该响的 `unbelievable` 没有响。
+
+#### 排查过程（先证明代码没错，再找真凶）
+
+1. 单机模式直接调 `sfxStreak(5)`：`pentakill` → 1494ms 后 `unbelievable`，两个样本解码正常，**通过**。
+2. 联机房主走真实击杀链（`damage()` 连杀 5 辆）：`pentakill` → 1509ms 后 `unbelievable`，**通过**。
+3. 联机客端走快照路径（房主计数 `d[18]` 下发 → 客端 `_myStreakUp`）：`pentakill` → 1505ms 后 `unbelievable`，**通过**。
+
+也就是说：**三段代码逻辑都正常**，漏音不是"分支没走到"。
+
+4. 于是查尾音的排法。它原来是 `setTimeout(sfxUnbelievable, 1500)`。
+   做对照实验：五杀后立刻把主线程阻塞 2 秒（模拟手机上五杀瞬间渲染 + 爆炸 + 快照的高峰），
+   实测尾音被推到 **2031ms** 才播（应为 1500ms）：
+
+   | 场景 | `pentakill` 起音 | `unbelievable` 起音 |
+   |---|---|---|
+   | 主线程空闲 | 0ms | 1500ms |
+   | 主线程阻塞 2s（修复前） | 0ms | **2031ms**（被拖后 531ms） |
+
+   手机上这个拖延会更严重（低端机渲染、快照处理、后台节流都会叠加），
+   一旦拖到 `pentakill` 早放完、甚至被后续爆炸声盖住，听起来就是"没响"。
+
+#### 修法
+
+尾音不再用 `setTimeout`，改成排进 **AudioContext 音频时钟**：
+
+- `playSmp` 支持 `cfg.at`：按绝对音频时刻起音（默认仍是"立刻"）。
+- 新增 `ubiQueue(delay)`：`pentakill` 成功后，把 `unbelievable` 排在
+  `ctx.currentTime + 1.5` 起音。音频时钟由音频线程调度，**主线程卡死也照点响**。
+- 样本还没解码完时（开局第一击就五杀）先等解码，解码后按原定时刻补，最多等 4 秒；
+  已经错过时刻就立刻补，不拖。
+- 只有 AudioContext 不可用（未初始化/静音）时才退回 `setTimeout` 兜底。
+
+#### 实测
+
+| 场景 | 结果 |
+|---|---|
+| 主线程阻塞 2s，修复后 | `pentakill` 延迟 0s、`unbelievable` 排程延迟 **1.500s**，不受阻塞影响 — **PASS** |
+| 房主真实击杀链 5 杀 | `unbelievable` 排程延迟 1.497s — **PASS** |
+| 客端快照路径 5 杀 | `unbelievable` 排程延迟 1.500s — **PASS** |
+| 其他音效回归 | `firstblood`/`streak2/3/4`/`fire`/`boom` 全部延迟 0、解码正常 — **PASS** |
+| 选队与联机回归 | 选红进红、房间页切队、P2P 连上、画面滞后 24ms、丢包 0% — **PASS** |
+
+#### 没验证到的部分
+
+1. **真机没测。** 没有在真实手机上听这声尾音；上面全部是桌面 Chromium 的调用时刻 +
+   音频时钟排程延迟，能证明"排程不受主线程阻塞影响"，不能证明"手机喇叭一定响"
+   （若手机把 AudioContext 挂起，任何音效都不出声，这不是本插件能解决的）。
+2. **没有做听觉 A/B。** 无法用自动化判断"听起来够不够响"，只验证了起音时机与样本命中。
+3. **主线程阻塞是用同步死循环模拟的**，不是真实的手机负载场景。
+
+#### 升级
+
+```bash
+sudo bash /opt/app/games/lighttank/deploy/update.sh /tmp/lighttank-v1.0.7.tar.gz
+```
+
+纯前端改动，`server.py` 未动。
