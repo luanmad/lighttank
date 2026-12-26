@@ -744,7 +744,7 @@
 <div id="aimKnob"></div>
 <div id="fireHint">按住开火</div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.5</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.6</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -4509,6 +4509,7 @@ function roomReset(){
   NET.pc = null; NET.dc = null; NET.role = null; NET.state = 'idle'; ROOM.via = 'p2p';
   NET.mapDirty = []; NET.inputs = {}; NET.guestInput = {x:0,y:0,fire:false};
   ROOM.multi = false; ROOM.roster = [];
+  ROOM.joinSide = null;                            // 报到的队意愿只在本次进房有效，别带到下一间房
   ROOM.sessInited = false;
   running = false; G = null; cancelAutoNext();       // 回大厅就把战场停掉，别在后台继续打            // 下次开房重新计全场时长
 }
@@ -4518,7 +4519,11 @@ function roomReset(){
    ========================================================= */
 var LOBBY_TOPIC = 'dbk_tank_v1/lobby';
 var LOBBY = { list:{}, timer:0, search:'' };
-var LOBCFG = { mode:'ffa', cap:10, bots:0, botsA:0, botsB:0, needCode:true, name:'', side:0 };
+/* 上次选的战队记在本地：手机息屏被系统回收、刷新重进之后，弹窗里默认还是自己上次选的那边，
+   不用每次重新点（记的是"我的偏好"，不是房主的裁决 —— 真正的队籍仍由房主名单说了算）。 */
+function sidePrefGet(){ try{ return (parseInt(localStorage.getItem('tank_m1_side'),10)||0)?1:0; }catch(e){ return 0; } }
+function sidePrefSet(v){ try{ localStorage.setItem('tank_m1_side', String(v|0)); }catch(e){} }
+var LOBCFG = { mode:'ffa', cap:10, bots:0, botsA:0, botsB:0, needCode:true, name:'', side:sidePrefGet() };
 
 /* ---- 可选：本地服务器（server.py）上报。没部署服务器 / 打不开就静默跳过，纯 MQTT 也能玩 ---- */
 var NETAPI = { ok:false, checked:false };
@@ -4633,6 +4638,7 @@ function lobbyRescan(){
 /* ---------- 大厅：表单 ---------- */
 function lobbySyncForm(){
   clampLob();                      // 先按规则钳位，再渲染，界面数字永远等于真正生效的值
+  sidePrefSet(LOBCFG.side | 0);    // 选队落盘（见 sidePrefGet）
   var box = $('lobMode');
   if(box){
     var bs = box.querySelectorAll('.mcard');
@@ -5016,13 +5022,25 @@ function hostSetBots(n, side){
 }
 
 /* 房主：把人加进名单（房客点进房间时） */
-function addGuestToRoster(pid, nm, side){
+function addGuestToRoster(pid, nm, side, ph){
   var i;
   for(i=0;i<ROOM.roster.length;i++) if(ROOM.roster[i].pid === pid){
     /* 老成员重进/重连：只刷新昵称，绝不按 join 里带的 side 改队。
        以前这里会顺手改掉 —— 手机息屏后 WebView 被回收、本地状态清零、重进时 side 是默认 0，
        人什么都没点就被从红队挪到蓝队。现在换队只认玩家自己点出来的 side 消息。
-       两队人数差多少都不自动平衡，队籍由玩家自己决定。 */
+       两队人数差多少都不自动平衡，队籍由玩家自己决定。
+       例外只有一个：ph=true 的占位成员 —— 那是"他的 join 丢了、心跳先到"时被临时补进名单的，
+       队籍当时没有依据（只能瞎猜），所以真正的 join 到达时按它带的 side 纠正一次，纠完就落地。
+       否则就会出现用户报的「选了红队、进了蓝队」：心跳把人塞进蓝队，join 后到却被当成老成员忽略。 */
+    if(ROOM.roster[i].ph && (side === 0 || side === 1)){
+      if(ROOM.mode === 'team' && (ROOM.roster[i].team ? 1 : 0) !== side){
+        ROOM.roster[i].team = side;
+        ROOM.roster[i].slot = null; ROOM.roster[i].slotTeam = null;
+        ROOM.matchList = null;                      // 队籍变了：下一局必须重建车
+        if(ROOM.mode === 'team') ROOM.botWant = (ROOM.botsA||0) + (ROOM.botsB||0);
+      }
+      ROOM.roster[i].ph = false;
+    }
     if(nm) ROOM.roster[i].nm = nm;
     return true;
   }
@@ -5050,7 +5068,7 @@ function addGuestToRoster(pid, nm, side){
     if(c2.h + c2.b >= cap) return false;
   }
 
-  ROOM.roster.push({ pid:pid, nm:(nm && String(nm).length) ? String(nm) : nmEnc('玩家'), team:team ? tm : 0, bot:false });
+  ROOM.roster.push({ pid:pid, nm:(nm && String(nm).length) ? String(nm) : nmEnc('玩家'), team:team ? tm : 0, bot:false, ph: !!ph });
   if(ROOM.mode === 'team') ROOM.botWant = (ROOM.botsA||0) + (ROOM.botsB||0);
   broadcastRoster(); advertise();
   return true;
@@ -5178,18 +5196,18 @@ function lobbyRejoin(){
   if(!code) return false;
   NET.role = 'guest'; NET.state = 'waiting';
   ROOM.multi = true; ROOM.via = 'mqtt'; ROOM.code = code;
-  ROOM.side = REJOIN.side | 0;
+  ROOM.side = REJOIN.side | 0; ROOM.joinSide = ROOM.side;
   ROOM.queued = false;
   showRoomUI();
   setNetStatus('正在回到房间 ' + code + ' …');
   mqConnect([LOBBY_TOPIC, roomTopic(code)], onMq, function(){
-    mqPubDup(JSON.stringify({ t:'join', f:MYID, nm:nmEnc(nickName()), side:ROOM.side, rj:1 }), 3, 500);
+    mqPubDup(JSON.stringify({ t:'join', f:MYID, nm:nmEnc(nickName()), side:((ROOM.joinSide===0||ROOM.joinSide===1)?ROOM.joinSide:ROOM.side)|0, rj:1 }), 3, 500);
   }, function(err){ setNetStatus(err); });
   clearInterval(ROOM.joinTimer);
   ROOM.joinTimer = setInterval(function(){
     var inFight = !!(ROOM.started && mode === 'net' && G && !SPECT.on);
     if(inFight || ROOM.kicked){ clearInterval(ROOM.joinTimer); return; }
-    mqPub(JSON.stringify({ t:'join', f:MYID, nm:nmEnc(nickName()), side:ROOM.side, rj:1 }));
+    mqPub(JSON.stringify({ t:'join', f:MYID, nm:nmEnc(nickName()), side:((ROOM.joinSide===0||ROOM.joinSide===1)?ROOM.joinSide:ROOM.side)|0, rj:1 }));
   }, 1200);
   ROOM.lastMsg = Date.now();
   netHeartbeatStart();
@@ -5236,6 +5254,11 @@ function lobbyJoin(code, queued){
   NET.role = 'guest'; NET.state = 'waiting';
   ROOM.multi = true; ROOM.via = 'mqtt'; ROOM.code = code; ROOM.started = false; ROOM.running = false;
   ROOM.side = LOBCFG.side | 0; ROOM.needCodeKnown = false;
+  /* joinSide = 我这次进房选的队，报到时必须一直报它。
+     不能用 ROOM.side 组包：ROOM.side 是"我显示哪队"，会跟着房主回传的名单走 ——
+     心跳先到、房主把我按蓝队补进名单后，ROOM.side 被刷成 0，再发的 join 就变成报蓝队，
+     人明明选了红队也永远回不去（用户报的「选了红队、进了蓝队」）。 */
+  ROOM.joinSide = ROOM.side;
   ROOM.queued = false;          // 真的排上队以房主回 wait 为准，避免误报
   ROOM.roster = [];
   ROOM.joinAt = Date.now();     // 房号不存在/房主已关房时，靠这个判超时
@@ -5243,7 +5266,7 @@ function lobbyJoin(code, queued){
   showRoomUI();
   setNetStatus('正在进入房间 ' + code + ' …');
   mqConnect([LOBBY_TOPIC, roomTopic(code)], onMq, function(){
-    mqPubDup(JSON.stringify({ t:'join', f:MYID, nm:nmEnc(nickName()), side:ROOM.side }), 3, 500);
+    mqPubDup(JSON.stringify({ t:'join', f:MYID, nm:nmEnc(nickName()), side:((ROOM.joinSide===0||ROOM.joinSide===1)?ROOM.joinSide:ROOM.side)|0 }), 3, 500);
   }, function(err){ setNetStatus(err); });
   clearInterval(ROOM.joinTimer);
   /* 报到必须报到「房主真的把我写进名单」为止：
@@ -5272,7 +5295,7 @@ function lobbyJoin(code, queued){
     for(var _j=0; _j<ROOM.roster.length; _j++) if(ROOM.roster[_j].pid === MYID) inList = true;
     var inFight = !!(ROOM.started && mode === 'net' && G && !SPECT.on);
     if((inList && (inFight || !ROOM.started)) || ROOM.kicked){ clearInterval(ROOM.joinTimer); return; }
-    mqPub(JSON.stringify({ t:'join', f:MYID, nm:nmEnc(nickName()), side:ROOM.side }));
+    mqPub(JSON.stringify({ t:'join', f:MYID, nm:nmEnc(nickName()), side:((ROOM.joinSide===0||ROOM.joinSide===1)?ROOM.joinSide:ROOM.side)|0 }));
   }, 1500);
   ROOM.lastMsg = Date.now();
   netHeartbeatStart();
@@ -5379,7 +5402,7 @@ function netHeartbeatStart(){
   /* 单独的测延迟心跳：比看门狗勤，客厅里 lag 一变就跟着变，判定回滚才不会用过时的数 */
   lagTimer = setInterval(function(){
     if(!ROOM.code || NET.role !== 'guest' || document.hidden) return;
-    try{ netSend({ t:'ping', c:Date.now(), lg:Math.round(NET.lag || 0), vl:Math.round(NET.viewLag || 0), sq:NET.lastSq || 0 }); }catch(e){}
+    try{ netSend({ t:'ping', c:Date.now(), lg:Math.round(NET.lag || 0), vl:Math.round(NET.viewLag || 0), sq:NET.lastSq || 0, side:(ROOM.joinSide === 0 || ROOM.joinSide === 1) ? ROOM.joinSide : (ROOM.side|0) }); }catch(e){}
   }, LAG_PING_MS);
   /* 通道自查：让人一眼看出自己到底跑在"局域网直连"还是"公网中转"上。
      太多人拿线上链接测延迟，然后觉得优化没生效 —— 其实是没经过自己这台服务器。 */
@@ -5453,7 +5476,7 @@ function netHeartbeatStart(){
     if(NET.role === 'guest'){
       // 每 3 秒报个到：房主靠这个判断谁掉线了，掉线的人会被从盘面清掉
       // c= 发出时刻（房主原样回给 pong，用来量往返）；lg= 我这边的单程延迟估算（房主做判定回滚要用）
-      try{ netSend({ t:'ping', c:Date.now(), lg:Math.round(NET.lag || 0), vl:Math.round(NET.viewLag || 0), sq:NET.lastSq || 0 }); }catch(e){}
+      try{ netSend({ t:'ping', c:Date.now(), lg:Math.round(NET.lag || 0), vl:Math.round(NET.viewLag || 0), sq:NET.lastSq || 0, side:(ROOM.joinSide === 0 || ROOM.joinSide === 1) ? ROOM.joinSide : (ROOM.side|0) }); }catch(e){}
       var gap = Date.now() - (ROOM.lastMsg || 0);
       if(gap > 12000 && !ROOM.started) setNetStatus('和房主失去联系了：房主可能退出了，回大厅重新进一个房');
     } else if(NET.role === 'host'){
@@ -5534,16 +5557,11 @@ function onRoomMsg(text){
       if(rr.team === wantT) cntT2++;
     }
     if(found >= 0 && ROOM.roster[found].team !== wantT){
-      if(cntT2 >= 5){
-        for(si=ROOM.roster.length-1; si>=0; si--){
-          if(ROOM.roster[si].bot && ROOM.roster[si].team === wantT){
-            ROOM.roster.splice(si,1);
-            if(wantT === 0) ROOM.botsA = Math.max(0,(ROOM.botsA||0)-1); else ROOM.botsB = Math.max(0,(ROOM.botsB||0)-1);
-            cntT2--; break;
-          }
-        }
-      }
-      if(cntT2 < 5){
+      /* 换队不改总人数，所以既不需要"给机器人腾位"，也没有"目标队必须不足 5 人"的限制 ——
+         那两条是总人数上限还是 5 的时代留下的，会把"蓝少红多"时的换队请求静默吞掉：
+         玩家点了红队、界面回弹、什么都没发生。现在点哪队就是哪队（总人数在进房时已校验）。 */
+      {
+        ROOM.roster[found].ph = false;              // 玩家自己选了，占位状态作废
         for(si=0; si<ROOM.roster.length; si++) if(ROOM.roster[si].pid === m.f){ ROOM.roster[si].team = wantT; break; }
         ROOM.matchList = null;                      // 名单变了：下一局必须重新发 go 重建车
         if(ROOM.mode === 'team') ROOM.botWant = (ROOM.botsA||0) + (ROOM.botsB||0);
@@ -5751,7 +5769,9 @@ function onRoomMsg(text){
     for(var _k=0; _k<ROOM.roster.length; _k++) if(ROOM.roster[_k].pid === m.f) known = true;
     if(!known && ROOM.roster.length < (ROOM.cap || 10)){
       // 他的 join 丢了：靠心跳把他补进名单，不然他进了画面也没有自己的车
-      addGuestToRoster(m.f, '', -1);
+      /* 补的时候必须带上他自己声明的队（心跳里的 side），并且标记为占位 ph —
+         带 -1 就等于"没依据地猜蓝队"，用户报的「选了红队、进了蓝队」就是这么来的。 */
+      addGuestToRoster(m.f, '', (m.side === 0 || m.side === 1) ? m.side : -1, true);
       broadcastRoster();
     }
     return;
@@ -8046,6 +8066,7 @@ if($('botBPlus2')) $('botBPlus2').addEventListener('click', function(){ sfxTap()
 if($('sideRow')) $('sideRow').addEventListener('click', function(e){
   var el = e.target.closest('.sideb'); if(!el) return;
   ROOM.side = parseInt(el.getAttribute('data-s'), 10) || 0;
+  ROOM.joinSide = ROOM.side;        // 我这次选的队，报到时一直报它（不被房主回传的名单覆盖）
   sfxTap(); updateRoomCtl();
   if(NET.role === 'guest' && ROOM.code) mqPubDup(JSON.stringify({ t:'side', f:MYID, side:ROOM.side }), 3, 450);
 });
@@ -8966,7 +8987,7 @@ if($('btnSwapTeam')) $('btnSwapTeam').addEventListener('click', function(){
   if(!(mode === 'net' && (ROOM.mode === 'team' || gameMode === 'team'))){ toast('只有联网的「两队对战」才有战队'); return; }
   sfxTap();
   var want = (ROOM.side | 0) ? 0 : 1;
-  ROOM.side = want; LOBCFG.side = want;
+  ROOM.side = want; LOBCFG.side = want; ROOM.joinSide = want;
   if(NET.role === 'guest' && ROOM.code) mqPubDup(JSON.stringify({ t:'side', f:MYID, side:want }), 3, 450);
   if(NET.role === 'host' && ROOM.roster){
     for(var i=0;i<ROOM.roster.length;i++) if(ROOM.roster[i].pid === MYID) ROOM.roster[i].team = want;
