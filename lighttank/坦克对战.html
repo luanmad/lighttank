@@ -732,6 +732,7 @@
   <div class="ctl"><label>摇杆灵敏度 <output id="oSens"></output></label><input id="sSens" type="range" min="0.6" max="1.8" step="0.1"></div>
   <div class="ctl"><label>屏幕震动 <output id="oShake"></output></label><input id="sShake" type="range" min="0" max="1.5" step="0.1"></div>
   <div class="ctl"><label>瞄准辅助（手机吸附）</label><div class="tgg pv" id="btnAssist">开</div></div>
+  <div class="ctl"><label>P2P 直连 <output id="oP2P">待连</output></label><div class="tgg pv" id="btnP2P">开</div></div>
   <div class="ctl"><label>音效状态 <output id="oAudio">待启用</output></label><div class="tgg pv" id="btnSfxTest">试听</div></div>
   <div class="pnote">上面这些是规则，房主改完全场生效；下面只影响你自己的手感</div>
   <div class="panel-foot"><div id="btnReset">规则恢复默认</div><div id="btnClose">收起</div></div>
@@ -743,7 +744,7 @@
 <div id="aimKnob"></div>
 <div id="fireHint">按住开火</div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.4</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.5</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -3927,10 +3928,250 @@ function waitIce(pc){
   });
 }
 
+/* =========================================================
+   P2P 直连（WebRTC DataChannel）—— 让游戏数据不再绕国外服务器
+   ---------------------------------------------------------
+   为什么加：服务器在国外、两名玩家同在深圳，数据却要绕一圈国外再回来。
+   实测往返 517ms、单程 259ms —— 客端每次操作房主要 259ms 后才知道，
+   房主的画面客端也要 259ms 后才看到。P2P 打通后两个人自己直连，同城通常 10~40ms。
+
+   拓扑：房主权威，所有流量本来就是「客端 ↔ 房主」，客端之间不通信。
+   所以只需要 房主 ↔ 每个客端 一条 DataChannel，星型，不是 mesh，3 个真人也不炸。
+
+   信令：复用现有房间通道（自己的 WS 中继 / 公共 MQTT），服务端零改动。
+
+   回退：任何一端没连上，那条连接继续走中继，互不影响；全部失败就等于现在的行为。
+   开关：网址加 ?p2p=0 强制关闭（排查与对照实测用）。
+   ========================================================= */
+var P2P_ON = true;
+try{ if(/[?&]p2p=0/.test(location.search || '')) P2P_ON = false; }catch(e){}
+
+var P2P = {
+  on:false,            // 本局是否尝试过 P2P
+  host:'',             // 客端：房主的 pid
+  dcs:{},              // 对端 pid -> 已 open 的 DataChannel
+  pcs:{},              // 对端 pid -> RTCPeerConnection（含正在连的）
+  pend:{},             // 对端 pid -> 还没 setRemoteDescription 前攒下的候选
+  gen:{},              // 对端 pid -> 第几次尝试（防止重复的 offer 把已有连接推倒重来）
+  tryN:{},             // 对端 pid -> 房主已尝试次数
+  gave:{},             // 对端 pid -> 放弃时刻（试满次数就打住，别无限重连）
+  sent:0, recv:0,      // 经 P2P 收发的消息条数（诊断用，用来证明数据没走服务器）
+  okN:0, failN:0, okAt:0, askAt:0, lastErr:''
+};
+
+function p2pOpenCount(){
+  var n = 0;
+  for(var k in P2P.dcs){ var d = P2P.dcs[k]; if(d && d.readyState === 'open') n++; }
+  return n;
+}
+/* 房主视角：名单里所有真人客端都直连了吗（都通了就不用再往中继发一份） */
+function p2pAllGuestsOn(){
+  if(!ROOM.roster || !ROOM.roster.length) return false;
+  var n = 0;
+  for(var i=0;i<ROOM.roster.length;i++){
+    var r = ROOM.roster[i];
+    if(!r || r.bot) continue;
+    if(String(r.pid) === String(MYID)) continue;
+    n++;
+    var d = P2P.dcs[r.pid];
+    if(!d || d.readyState !== 'open') return false;
+  }
+  return n > 0;
+}
+function p2pRoomSend(obj){
+  if(!ROOM.code) return;
+  try{ mqPubTo(JSON.stringify(obj), roomTopic(ROOM.code)); }catch(e){}
+}
+/* 换传输路径（中继↔直连）那一瞬间，快照序号会出现跳跃，
+   不去管的话面板会突然报 20%+ 丢包，看着像链路坏了，其实只是换了条路。 */
+function p2pResetLossStats(){
+  try{ NET.lost = 0; NET.lossPct = 0; NET._sqPrev = 0; NET._sqStart = 0; }catch(e){}
+}
+function p2pClose(pid){
+  var pc = P2P.pcs[pid];
+  try{ if(pc) pc.close(); }catch(e){}
+  delete P2P.pcs[pid]; delete P2P.dcs[pid]; delete P2P.pend[pid];
+}
+function p2pShutdown(){
+  p2pResetLossStats();
+  for(var k in P2P.pcs) p2pClose(k);
+  P2P.pcs = {}; P2P.dcs = {}; P2P.pend = {}; P2P.gen = {}; P2P.tryN = {}; P2P.gave = {};
+  P2P.on = false; P2P.host = '';
+}
+
+function p2pNewPC(pid, g){
+  if(!window.RTCPeerConnection) return null;
+  var pc;
+  try{ pc = new RTCPeerConnection({ iceServers: STUN.map(function(u){ return {urls:u}; }) }); }
+  catch(e){
+    P2P.lastErr = 'pc: ' + (e && e.message || e);
+    setNetStatus('这台设备建立不了直连，已自动改走服务器中转');
+    return null;
+  }
+  pc.__t = Date.now();
+  pc.onicecandidate = function(e){
+    /* 候选逐条发：等 ICE 全部收集完再发要 2 秒以上，开局会明显变慢 */
+    if(e.candidate) p2pRoomSend({ t:'p2pice', to:pid, f:MYID, g:g, c:e.candidate.toJSON() });
+  };
+  pc.onconnectionstatechange = function(){
+    var st = pc.connectionState;
+    if(st === 'failed'){
+      P2P.lastErr = 'ice failed'; P2P.failN++;
+      setNetStatus('直连没打通（对方网络限制），已自动改走服务器中转');
+      p2pClose(pid);
+    } else if(st === 'connected'){
+      pc.__d = 0;
+    } else if(st === 'disconnected'){
+      /* 只是抖动，别急着拆：WebRTC 自己会尝试恢复（宽限 15 秒，见心跳里的清理） */
+      if(!pc.__d) pc.__d = Date.now();
+    }
+  };
+  return pc;
+}
+
+function p2pBindDC(pid, dc, pc){
+  dc.__pc = pc;
+  dc.onopen = function(){
+    P2P.dcs[pid] = dc;
+    P2P.okN++; P2P.okAt = Date.now();
+    if(NET.role === 'guest'){ NET.dc = dc; P2P.host = pid; }
+    p2pResetLossStats();
+    setNetStatus('直连已建立（数据不再经服务器）');
+    try{ updateSyncBadge(); }catch(e){}
+  };
+  dc.onmessage = function(e){
+    P2P.recv++;
+    try{ onNetMsg(e.data); }catch(err){}
+  };
+  dc.onclose = function(){
+    if(P2P.dcs[pid] === dc) delete P2P.dcs[pid];
+    p2pResetLossStats();
+  };
+}
+
+/* ---- 房主：向某个客端发起直连 ---- */
+function p2pHostOffer(pid){
+  if(!P2P_ON || !pid || String(pid) === String(MYID)) return;
+  if(NET.role !== 'host' || !ROOM.code) return;
+  if(!window.RTCPeerConnection) return;
+  var old = P2P.pcs[pid];
+  if(old){
+    if(P2P.dcs[pid] && P2P.dcs[pid].readyState === 'open') return;   // 已经通了
+    if(old.__t && Date.now() - old.__t < 9000) return;              // 还在连，别打断
+  }
+  p2pClose(pid);
+  var g = (P2P.gen[pid] = (P2P.gen[pid] || 0) + 1);
+  var pc = p2pNewPC(pid, g);
+  if(!pc) return;
+  P2P.on = true;
+  P2P.pcs[pid] = pc;
+  P2P.pend[pid] = [];
+  var dc = pc.createDataChannel('tank', { ordered:true });
+  p2pBindDC(pid, dc, pc);
+  pc.createOffer()
+    .then(function(o){ return pc.setLocalDescription(o); })
+    .then(function(){
+      p2pRoomSend({ t:'p2poffer', to:pid, f:MYID, g:g, sdp: pc.localDescription.sdp });
+    })
+    .catch(function(e){ P2P.lastErr = 'offer: ' + (e && e.message || e); p2pClose(pid); });
+}
+
+/* ---- 客端：收到房主的 offer ---- */
+function p2pOnOffer(m){
+  if(!P2P_ON || !m || m.to !== MYID || !m.sdp) return;
+  if(NET.role !== 'guest') return;
+  var pid = m.f;
+  if(!pid) return;
+  var g = m.g | 0;
+  if(P2P.gen[pid] && P2P.gen[pid] > g) return;                    // 旧世代的 offer
+  if(P2P.gen[pid] === g && P2P.pcs[pid]) return;                  // 同一世代重复送达
+  p2pClose(pid);
+  P2P.gen[pid] = g;
+  P2P.host = pid;
+  P2P.on = true;
+  var pc = p2pNewPC(pid, g);
+  if(!pc) return;
+  P2P.pcs[pid] = pc;
+  if(!P2P.pend[pid]) P2P.pend[pid] = [];
+  pc.ondatachannel = function(e){ p2pBindDC(pid, e.channel, pc); };
+  pc.setRemoteDescription({ type:'offer', sdp:m.sdp })
+    .then(function(){
+      var q = P2P.pend[pid] || []; P2P.pend[pid] = [];
+      for(var i=0;i<q.length;i++){ try{ pc.addIceCandidate(q[i]).catch(function(){}); }catch(e){} }
+      return pc.createAnswer();
+    })
+    .then(function(a){ return pc.setLocalDescription(a); })
+    .then(function(){
+      p2pRoomSend({ t:'p2panswer', to:pid, f:MYID, g:g, sdp: pc.localDescription.sdp });
+    })
+    .catch(function(e){ P2P.lastErr = 'answer: ' + (e && e.message || e); });
+}
+
+/* ---- 房主：收到客端的 answer ---- */
+function p2pOnAnswer(m){
+  if(!m || m.to !== MYID || !m.sdp) return;
+  var pc = P2P.pcs[m.f];
+  if(!pc) return;
+  if((m.g | 0) !== (P2P.gen[m.f] | 0)) return;
+  if(pc.remoteDescription && pc.remoteDescription.type === 'answer') return;
+  pc.setRemoteDescription({ type:'answer', sdp:m.sdp })
+    .then(function(){
+      var q = P2P.pend[m.f] || []; P2P.pend[m.f] = [];
+      for(var i=0;i<q.length;i++){ try{ pc.addIceCandidate(q[i]).catch(function(){}); }catch(e){} }
+    })
+    .catch(function(e){ P2P.lastErr = 'sdp: ' + (e && e.message || e); });
+}
+
+/* ---- 两端：候选 ---- */
+function p2pOnIce(m){
+  if(!m || m.to !== MYID || !m.c) return;
+  var pid = m.f;
+  var pc = P2P.pcs[pid];
+  if(!pc || !pc.remoteDescription){
+    if(!P2P.pend[pid]) P2P.pend[pid] = [];
+    if(P2P.pend[pid].length < 40) P2P.pend[pid].push(m.c);
+    return;
+  }
+  try{ pc.addIceCandidate(m.c).catch(function(){}); }catch(e){}
+}
+
 function netSend(obj){
   obj.f = MYID;
   if(obj && obj.tk) window.__lastSnap = obj;   // 调试：最后一份发出去的快照原文（对齐排查用）
+  /* 诊断：给每份输入打号并在两端各记一次时间戳，
+     这样能精确量"客端发出 → 房主收到"的单向延迟（不受队列里旧报文干扰）。 */
+  if(obj && obj.i){
+    obj.q = (NET._iSeq = (NET._iSeq || 0) + 1);
+    if(!NET._iSentAt) NET._iSentAt = {};
+    NET._iSentAt[obj.q] = Date.now();
+    var _qk = Object.keys(NET._iSentAt);
+    if(_qk.length > 120) delete NET._iSentAt[_qk[0]];
+  }
   var tp = ROOM.code ? roomTopic(ROOM.code) : MQ.topic;
+  /* P2P 优先：通了就不进中继队列 —— 省掉一个公网往返 + 服务器排队 */
+  if(P2P_ON && (P2P.dcs || P2P.host)){
+    if(obj.to){
+      var dTo = P2P.dcs[obj.to];
+      if(dTo && dTo.readyState === 'open'){
+        try{ dTo.send(JSON.stringify(obj)); P2P.sent++; return; }catch(e){}
+      }
+    } else if(NET.role === 'guest'){
+      var dHost = P2P.host ? P2P.dcs[P2P.host] : null;
+      if(dHost && dHost.readyState === 'open'){
+        try{ dHost.send(JSON.stringify(obj)); P2P.sent++; return; }catch(e){}
+      }
+    } else if(NET.role === 'host'){
+      var anySent = false;
+      for(var _pk in P2P.dcs){
+        var _dc = P2P.dcs[_pk];
+        if(_dc && _dc.readyState === 'open'){
+          try{ _dc.send(JSON.stringify(obj)); P2P.sent++; anySent = true; }catch(e){}
+        }
+      }
+      /* 所有真人客端都直连了 → 中继这条路整个省掉（房主上行带宽也省一半） */
+      if(anySent && p2pAllGuestsOn()) return;
+    }
+  }
   if(ROOM.via !== 'mqtt' && NET.dc && NET.dc.readyState === 'open'){
     try{ NET.dc.send(JSON.stringify(obj)); return; }catch(e){}
   }
@@ -4264,6 +4505,7 @@ function roomReset(){
   ROOM.lastMsg = 0;
   mqClose();
   try{ if(NET.pc) NET.pc.close(); }catch(e){}
+  try{ p2pShutdown(); }catch(e){}                     // 离开房间：把直连全拆掉，别留着占资源
   NET.pc = null; NET.dc = null; NET.role = null; NET.state = 'idle'; ROOM.via = 'p2p';
   NET.mapDirty = []; NET.inputs = {}; NET.guestInput = {x:0,y:0,fire:false};
   ROOM.multi = false; ROOM.roster = [];
@@ -5125,10 +5367,11 @@ function updateSyncBadge(){
   syncBadge.style.display = on ? 'block' : 'none';
   if(!on) return;
   var okWs = !!(WSC.ok && WSC.ws && WSC.ws.readyState === 1);
+  var okP2P = p2pOpenCount() > 0;
   var ms = Math.round(NET.rtt || 0);
   var lg = Math.round(NET.lag || (NET.role === 'host' ? (function(){var m=0;for(var k in LAGMS) if(LAGMS[k]>m) m=LAGMS[k]; return m;})() : 0));
-  syncBadge.textContent = (okWs ? '直连 ' : '中转 ') + (ms ? ms + 'ms' : '--') + ' · 滞后 ' + lg + 'ms';
-  syncBadge.style.color = okWs ? (lg > 80 ? '#ffcf7a' : '#8ef0b4') : '#ffb36b';
+  syncBadge.textContent = (okP2P ? 'P2P ' : (okWs ? '直连 ' : '中转 ')) + (ms ? ms + 'ms' : '--') + ' · 滞后 ' + lg + 'ms';
+  syncBadge.style.color = okP2P ? (lg > 80 ? '#ffcf7a' : '#8ef0b4') : (okWs ? (lg > 80 ? '#ffcf7a' : '#8ef0b4') : '#ffb36b');
 }
 function netHeartbeatStart(){
   clearInterval(hbTimer);
@@ -5136,7 +5379,7 @@ function netHeartbeatStart(){
   /* 单独的测延迟心跳：比看门狗勤，客厅里 lag 一变就跟着变，判定回滚才不会用过时的数 */
   lagTimer = setInterval(function(){
     if(!ROOM.code || NET.role !== 'guest' || document.hidden) return;
-    try{ mqPub(JSON.stringify({ t:'ping', f:MYID, c:Date.now(), lg:Math.round(NET.lag || 0), vl:Math.round(NET.viewLag || 0), sq:NET.lastSq || 0 })); }catch(e){}
+    try{ netSend({ t:'ping', c:Date.now(), lg:Math.round(NET.lag || 0), vl:Math.round(NET.viewLag || 0), sq:NET.lastSq || 0 }); }catch(e){}
   }, LAG_PING_MS);
   /* 通道自查：让人一眼看出自己到底跑在"局域网直连"还是"公网中转"上。
      太多人拿线上链接测延迟，然后觉得优化没生效 —— 其实是没经过自己这台服务器。 */
@@ -5144,11 +5387,16 @@ function netHeartbeatStart(){
   viaTimer = setInterval(function(){
     if(document.hidden) return;
     updateSyncBadge();
+    try{ syncP2P(); }catch(e){}
     if(!ROOM.code) return;
     var el = $('netStatus'); if(!el) return;
     var okWs = !!(WSC.ok && WSC.ws && WSC.ws.readyState === 1);
+    var okP2P = p2pOpenCount() > 0;
     var ms = Math.round(NET.rtt || 0);
-    if(okWs){
+    if(okP2P){
+      el.textContent = '联机：P2P 直连' + (ms > 0 ? ' · 服务器往返 ' + ms + 'ms' : '') + '（数据不经服务器）';
+      el.style.color = '#7fe3a8';
+    } else if(okWs){
       el.textContent = '联机：局域网直连' + (ms > 0 ? ' · 往返 ' + ms + 'ms' : ' · 低延迟');
       el.style.color = '#7fe3a8';
     } else {
@@ -5158,10 +5406,54 @@ function netHeartbeatStart(){
   }, 1600);
   hbTimer = setInterval(function(){
     if(!ROOM.code) return;
+    /* ---- P2P 自愈：没通就再试几次，试满 3 次就老老实实走中继，不再折腾 ---- */
+    if(P2P_ON && ROOM.p2pOff !== true){
+      /* 清理僵死连接：断开的、或者对端已经不在名单里的旧 pid（客端刷新会换 pid）。
+         不清的话每刷一次就多挂一条死连接，面板上会一直显示"连了 2 路"但只通 1 路。 */
+      for(var _st in P2P.pcs){
+        var _sp = P2P.pcs[_st];
+        if(!_sp) continue;
+        var _inR = false;
+        if(ROOM.roster) for(var _ri=0; _ri<ROOM.roster.length; _ri++) if(String(ROOM.roster[_ri].pid) === String(_st)) _inR = true;
+        if(_sp.__d && Date.now() - _sp.__d > 15000){ p2pClose(_st); continue; }
+        if(NET.role === 'host' && !_inR && _sp.__t && Date.now() - _sp.__t > 25000) p2pClose(_st);
+      }
+      if(NET.role === 'host' && ROOM.roster){
+        for(var _pi=0; _pi<ROOM.roster.length; _pi++){
+          var _r = ROOM.roster[_pi];
+          if(!_r || _r.bot || String(_r.pid) === String(MYID)) continue;
+          var _d = P2P.dcs[_r.pid];
+          if(_d && _d.readyState === 'open') continue;
+          var _pc = P2P.pcs[_r.pid];
+          if(_pc && _pc.__t && Date.now() - _pc.__t < 8000) continue;   // 还在连
+          var _gv0 = P2P.gave[_r.pid];
+          if(_gv0 && Date.now() - _gv0 < 60000) continue;                 // 已放弃（60 秒后再给机会）
+          var _tn = (P2P.tryN[_r.pid] = (P2P.tryN[_r.pid] || 0) + 1);
+          if(_tn > 3){
+            P2P.gave[_r.pid] = Date.now();
+            if(!P2P.lastErr) P2P.lastErr = 'retry exhausted';
+            p2pClose(_r.pid);                                            // 别留一个永远 'new' 的连接显示"连接中"
+            continue;
+          }
+          p2pHostOffer(_r.pid);
+        }
+      } else if(NET.role === 'guest'){
+        var _dh = P2P.host ? P2P.dcs[P2P.host] : null;
+        if(!(_dh && _dh.readyState === 'open')){
+          var _pcn = P2P.host ? P2P.pcs[P2P.host] : null;
+          var busy = _pcn && _pcn.__t && Date.now() - _pcn.__t < 8000;
+          if(!busy && Date.now() - (P2P.askAt || 0) > 6000){
+            P2P.askAt = Date.now();
+            var _an = (P2P.askN = (P2P.askN || 0) + 1);
+            if(_an <= 5) p2pRoomSend({ t:'p2pask', f:MYID });   // 房主没主动发 offer 时，客端主动要一份
+          }
+        }
+      }
+    }
     if(NET.role === 'guest'){
       // 每 3 秒报个到：房主靠这个判断谁掉线了，掉线的人会被从盘面清掉
       // c= 发出时刻（房主原样回给 pong，用来量往返）；lg= 我这边的单程延迟估算（房主做判定回滚要用）
-      try{ mqPub(JSON.stringify({ t:'ping', f:MYID, c:Date.now(), lg:Math.round(NET.lag || 0), vl:Math.round(NET.viewLag || 0), sq:NET.lastSq || 0 })); }catch(e){}
+      try{ netSend({ t:'ping', c:Date.now(), lg:Math.round(NET.lag || 0), vl:Math.round(NET.viewLag || 0), sq:NET.lastSq || 0 }); }catch(e){}
       var gap = Date.now() - (ROOM.lastMsg || 0);
       if(gap > 12000 && !ROOM.started) setNetStatus('和房主失去联系了：房主可能退出了，回大厅重新进一个房');
     } else if(NET.role === 'host'){
@@ -5194,10 +5486,22 @@ function onRoomMsg(text){
     if(ROOM.via === 'mqtt' || ROOM.multi) onNetMsg(text);
     return;
   }
+  /* ---- P2P 信令（走房间通道交换，游戏数据随后走 DataChannel） ---- */
+  if(m.t === 'p2poffer'){ p2pOnOffer(m); return; }
+  if(m.t === 'p2panswer'){ p2pOnAnswer(m); return; }
+  if(m.t === 'p2pice'){ p2pOnIce(m); return; }
+  if(m.t === 'p2pask' && NET.role === 'host'){
+    var _gv = P2P.gave[m.f];
+    if(_gv && Date.now() - _gv < 60000) return;      // 刚试满过，别被对方的请求反复拉起重连
+    p2pHostOffer(m.f); return;
+  }
+
   if(m.t === 'join' && NET.role === 'host'){
     var ok = addGuestToRoster(m.f, m.nm, (m.side === 0 || m.side === 1) ? m.side : -1);
     if(!ok){ mqPub(JSON.stringify({ t:'full', f:MYID })); return; }
     broadcastRoster();
+    /* 有人进来就把直连立起来（重复的 join 会被 p2pHostOffer 里的"还在连"判断挡住） */
+    p2pHostOffer(m.f);
     mqPub(JSON.stringify({ t:'rule', f:MYID, p: ruleSnapshot() }));
     if(ROOM.started){
       /* 本局已经在打了。以前一律让人在门口等到这局结束 —— 一局打完再看全场计时，
@@ -5441,7 +5745,7 @@ function onRoomMsg(text){
       }
       if(_lg < 0) _lg = Math.max(0, Math.min(500, (typeof m.lg === 'number' ? m.lg : 0)));
       LAGMS[m.f] = LAGMS[m.f] == null ? _lg : (LAGMS[m.f]*0.7 + _lg*0.3);
-      try{ mqPub(JSON.stringify({ t:'pong', to:m.f, f:MYID, c:m.c })); }catch(e){}
+      try{ netSend({ t:'pong', to:m.f, c:m.c }); }catch(e){}
     }
     var known = false;
     for(var _k=0; _k<ROOM.roster.length; _k++) if(ROOM.roster[_k].pid === m.f) known = true;
@@ -5694,6 +5998,10 @@ function onNetOpen(){
 function onNetMsg(raw){
   var m;
   try{ m = JSON.parse(raw); }catch(e){ return; }
+  /* 心跳 / 延迟探测也走同一条路。
+     P2P 直连建起来以后，如果 ping 还从中继绕，测出来的仍然是服务器那 500ms，
+     房主照着这个数延迟渲染，白白多等一截 —— 直连的好处一点也落不到画面上。 */
+  if(m.t === 'ping' || m.t === 'pong'){ onRoomMsg(raw); return; }
   if(m.t === 'next' && mode === 'net'){
     /* 房主会把 next 重发三次（QoS0 会丢）。同一条 next（同一个种子）只认第一次，
        否则后两条会把已经跑起来的新局又重置回出生点。 */
@@ -5718,6 +6026,12 @@ function onNetMsg(raw){
   }
   if(m.i){
     if(NET.role !== 'host') return;
+    if(m.q){                               // 诊断：按序号记下每份输入的到达时刻
+      if(!NET._iRecvAt) NET._iRecvAt = {};
+      NET._iRecvAt[m.q] = Date.now();
+      var _rk = Object.keys(NET._iRecvAt);
+      if(_rk.length > 240) delete NET._iRecvAt[_rk[0]];
+    }
     NET.dbgGotI = (NET.dbgGotI||0) + 1; NET.dbgLastI = m.i.join(',');
     if(ROOM.multi){
       NET.inputs[m.f] = m.i;
@@ -5856,6 +6170,12 @@ function netHostFinal(){
 /* ---- 加入方：收快照 ---- */
 function applySnapshot(o){
   if(!G) return;
+  /* P2P 与中继可能同时送来同一帧：房主那边只要还有一个人没直连，就会两条路都发一份。
+     同一 sq 只认第一次 —— 重复应用会让"快照到达间隔"统计失真，也可能把画面往回拽。 */
+  if(o.sq){
+    if(NET._dedupSq === o.sq) return;
+    NET._dedupSq = o.sq;
+  }
   if(o.sq){ NET.lastSq = o.sq; NET.lastSqAt = Date.now(); }
   /* ---- 网络诊断采样（不影响逻辑） ---- */
   (function(o){
@@ -8525,8 +8845,19 @@ function applyRules(p){
 
 /* 个人设置绑定 */
 function syncAssist(){ var b=$('btnAssist'); if(!b) return; b.textContent = US.assist ? '开' : '关'; b.style.opacity = US.assist ? '1' : '.45'; }
+/* P2P 开关：真机上万一运营商打通不了、或者就是觉得中转更稳，用户可以自己关掉。
+   关掉只是不用 DataChannel，房间与游戏逻辑完全不变（等于回到 v1.0.4 的走法）。 */
+function syncP2P(){
+  var b = $('btnP2P'); if(!b) return;
+  var on = P2P_ON && ROOM.p2pOff !== true;
+  b.textContent = on ? '开' : '关';
+  b.style.opacity = on ? '1' : '.45';
+  var o = $('oP2P');
+  if(o) o.textContent = !P2P_ON ? '网址已禁用' : (!on ? '关' : (p2pOpenCount() > 0 ? '已连' : '待连'));
+}
 function syncUser(){
   syncAssist();
+  try{ syncP2P(); }catch(e){}
   $('sSens').value = US.sens; $('oSens').textContent = US.sens.toFixed(1) + 'x';
   $('sShake').value = US.shake; $('oShake').textContent = US.shake === 0 ? '关' : US.shake.toFixed(1) + 'x';
 }
@@ -8551,6 +8882,19 @@ $('btnSfxTest').addEventListener('click', function(e){
 $('sSens').addEventListener('input', function(){ US.sens = parseFloat(this.value); syncUser(); saveUser(); });
 $('sShake').addEventListener('input', function(){ US.shake = parseFloat(this.value); syncUser(); saveUser(); });
 $('btnAssist').addEventListener('click', function(){ US.assist = US.assist ? 0 : 1; syncAssist(); syncUser(); saveUser(); });
+$('btnP2P').addEventListener('click', function(){
+  if(!P2P_ON) return;                      // 网址上写死 p2p=0 的，按钮不生效（排查用）
+  var wasOn = !(ROOM.p2pOff === true);
+  ROOM.p2pOff = wasOn;
+  if(wasOn){
+    p2pShutdown();
+    setNetStatus('已关闭直连：接下来走服务器中转');
+  } else {
+    P2P.tryN = {}; P2P.gave = {}; P2P.askN = 0; P2P.lastErr = ''; P2P.failN = 0;
+    setNetStatus('已开启直连：1~3 秒内自动建立');
+  }
+  syncP2P();
+});
 syncUser();
 function syncSwapTeam(){
   var on = (mode === 'net' && (ROOM.mode === 'team' || gameMode === 'team'));
@@ -8720,6 +9064,12 @@ function netdbgRender(){
     return;
   }
   var via = WSC.ok ? 'WS 直连' : 'MQTT 中转';
+  if(p2pOpenCount() > 0) via = 'P2P 直连';
+  else if(P2P_ON && ROOM.p2pOff !== true){
+    var _np = 0; for(var _k2 in P2P.pcs) if(P2P.pcs[_k2]) _np++;
+    if(_np) via += '（P2P 连接中）';
+    else if(P2P.failN || P2P.lastErr) via += '（P2P 不通，走中转）';
+  }
   var rtt = NET.rtt || 0, jit = Math.round(NET.jit || 0);
   var rttCls = rtt >= 250 ? 'bad' : (rtt >= 120 ? 'warn' : '');
   var lossCls = (NET.lossPct||0) >= 5 ? 'bad' : ((NET.lossPct||0) >= 1 ? 'warn' : '');
@@ -8731,6 +9081,11 @@ function netdbgRender(){
   lines.push('快照 间隔 P50 <b class="' + gapCls + '">' + (NET.gapP50||0) + '</b> / P95 ' + (NET.gapP95||0) + 'ms');
   lines.push('丢包 <b class="' + lossCls + '">' + (NET.lossPct||0) + '%</b>  包 ' + (NET.bytes||0) + 'B');
   lines.push('FPS ' + (NET.fps||0) + '  失联接管 ' + (NET.shadowN||0) + ' 次');
+  /* P2P 是否真的在跑：已连几路、走 P2P 发/收了多少条。
+     对比旁边"丢包/包"那行 —— 直连建立后中继的收发应该基本停住。 */
+  if(P2P_ON && ROOM.p2pOff !== true)
+    lines.push('P2P 已连 <b class="' + (p2pOpenCount() > 0 ? '' : 'warn') + '">' + p2pOpenCount() + '</b> 路 · 发 ' + P2P.sent + ' 收 ' + P2P.recv + ' 条' +
+      (P2P.failN ? ' · 失败 ' + P2P.failN : ''));
   if(NET.role === 'host'){
     var mm = 0, nn = 0;
     for(var kk in LAGMS){ if(LAGMS[kk] > mm) mm = LAGMS[kk]; nn++; }
@@ -8775,7 +9130,26 @@ window.__tank = {
   get cam(){ return { s: view.s, cells: N, vw: VW, vh: VH, lw: LW, lh: LH, span: (N*view.s)/Math.max(1,Math.min(VW,VH)) }; },
   get session(){ return SESSION; },
   get room(){ return ROOM; },
-  get net(){ return NET; },
+  /* 注意：下面（文件末尾）还有一个同名的 `net:` 门面对象，字面量里后写的会覆盖前面的，
+     所以真实 NET 放在 netstate 上，别再叫 net，否则读到的永远是门面。 */
+  get netstate(){ return NET; },
+  get p2p(){
+    var states = {}, ice = {};
+    for(var _k in P2P.pcs){
+      var _pc = P2P.pcs[_k];
+      if(!_pc) continue;
+      states[_k] = _pc.connectionState;
+      try{ ice[_k] = _pc.iceConnectionState; }catch(e){}
+    }
+    return {
+      allowed: P2P_ON, disabledByRuntime: ROOM.p2pOff === true, host: P2P.host,
+      open: p2pOpenCount(), pcCount: Object.keys(P2P.pcs).length,
+      sent: P2P.sent, recv: P2P.recv, okN: P2P.okN, failN: P2P.failN,
+      lastErr: P2P.lastErr, states: states, ice: ice,
+      allGuestsOn: p2pAllGuestsOn(), via: WSC.ok ? 'ws' : 'mqtt'
+    };
+  },
+  p2pOff: function(on){ ROOM.p2pOff = !!on; if(on) p2pShutdown(); return ROOM.p2pOff; },
   get mode(){ return mode; },
   start: function(m){ mode = m || 'bot'; sessionReset(); newRound(); resetHUD(); hide('menu'); },
   fire: function(){ fire(G.tanks[0]); },
