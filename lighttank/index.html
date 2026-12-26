@@ -743,7 +743,7 @@
 <div id="aimKnob"></div>
 <div id="fireHint">按住开火</div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.3</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.4</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -3811,6 +3811,11 @@ function hostLagEnter(){
   for(var i=0;i<G.tanks.length;i++){
     var t = G.tanks[i];
     if(!t || t.isLocal) continue;         // 自己那台永远实时（本地预测，CS 同理）
+    /* 已经阵亡的车不能延迟画。
+       历史环只记活着的车，所以死车在 histAt(lag) 里永远是"死前一帧"（alive=1、死前坐标），
+       于是房主把尸体按死亡前的位置画、客端按快照的死亡点画，两块屏幕永久差一格（实测 1.07/1.10 格）。
+       死车位置不再变，直接按真实死亡点画，两端才停在同一点。 */
+    if(!t.alive) continue;
     var _sp = t.bot ? snapB : snap;
     if(!_sp) continue;
     var sv = _sp[t.id];
@@ -3924,6 +3929,7 @@ function waitIce(pc){
 
 function netSend(obj){
   obj.f = MYID;
+  if(obj && obj.tk) window.__lastSnap = obj;   // 调试：最后一份发出去的快照原文（对齐排查用）
   var tp = ROOM.code ? roomTopic(ROOM.code) : MQ.topic;
   if(ROOM.via !== 'mqtt' && NET.dc && NET.dc.readyState === 'open'){
     try{ NET.dc.send(JSON.stringify(obj)); return; }catch(e){}
@@ -6897,6 +6903,9 @@ function render(){
   ctx.fillRect(0,0,VW,VH);
 
   if(!G) return;
+  /* 每帧先把"这一帧画到哪"清掉：没被 drawTank 画到的车（残骸不画车体）就不会留下上一帧的旧值，
+     否则调试读数会拿到几秒前的坐标，看起来像"两端差了 1 格"。 */
+  for(var _ci=0;_ci<G.tanks.length;_ci++){ G.tanks[_ci]._dx = null; }
   hostLagEnter();          // 房主：别人那几台车按"客端看到的时刻"画，画完立刻还原
 
   /* 震屏：以前是每帧 Math.random() 抖，手机上连发时整幅画面每帧乱跳 ±3px，直接没法玩。
@@ -7133,6 +7142,8 @@ function specHudOn(){
 }
 
 function drawTank(t, s){
+  /* 实测用：记下"这一帧屏幕上到底是按哪个坐标画的"，联机对齐与否以它为准（t.x/y 会被延迟层临时改写） */
+  t._dx = t.x; t._dy = t.y;
   var cx = wx(t.x), cy = wy(t.y);
   var r = TANK_R * s * 1.22;
   var rgb = rgbOf(t.color);
@@ -8725,6 +8736,19 @@ function netdbgRender(){
     for(var kk in LAGMS){ if(LAGMS[kk] > mm) mm = LAGMS[kk]; nn++; }
     lines.push('客端最大滞后 ' + Math.round(mm) + 'ms（' + nn + ' 人）');
   }
+  /* 两端画面自检：两台设备并排看同一台机器人时，用这两行核对
+     "地图名 / 我这台车在世界第几格 / 场上几台" —— 一致就说明画面是同一个战场。 */
+  try{
+    var _me = null, _alive = 0;
+    if(G && G.tanks){
+      for(var _i=0;_i<G.tanks.length;_i++){
+        if(G.tanks[_i].isLocal) _me = G.tanks[_i];
+        if(G.tanks[_i].alive) _alive++;
+      }
+    }
+    lines.push('地图 ' + ((MAP_NAMES[P.map|0]) || '?') + ' · 在场 ' + _alive + ' 台');
+    if(_me) lines.push('我 (' + _me.x.toFixed(1) + ', ' + _me.y.toFixed(1) + ') 格');
+  }catch(e){}
   el.innerHTML = lines.join('\n');
 }
 setInterval(netdbgRender, 500);
@@ -8748,6 +8772,7 @@ window.__tank = {
   get state(){ return G; },
   get map(){ return MAP; },
   get params(){ return P; },
+  get cam(){ return { s: view.s, cells: N, vw: VW, vh: VH, lw: LW, lh: LH, span: (N*view.s)/Math.max(1,Math.min(VW,VH)) }; },
   get session(){ return SESSION; },
   get room(){ return ROOM; },
   get net(){ return NET; },
