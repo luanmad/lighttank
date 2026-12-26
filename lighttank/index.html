@@ -743,7 +743,7 @@
 <div id="aimKnob"></div>
 <div id="fireHint">按住开火</div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.2</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.3</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -3791,7 +3791,10 @@ function hostViewLagMs(){
      因为客端那层外推已经把这点滞后补平了 —— 此时再让房主跟着延迟，反而变成房主看别人慢。
      而走公共中转（没人开 server.py）时 mx 会到 200ms 上下，这里就跟着一起慢，
      两端仍然停在同一个时刻：这是"自适应"，不是常数。 */
-  return Math.max(0, Math.min(160, mx));
+  /* 上限原来是 160ms。服务器在国外时两端滞后实测 200~400ms（往返 200 起 + 快照周期 + 插值），
+     160 的上限意味着房主比客端「更新」一两百毫秒，并排看就是两台屏幕对不上。
+     放宽到 400 让房主真的跟着客端停在同一时刻；历史环 600ms，取得到。 */
+  return Math.max(0, Math.min(400, mx));
 }
 function hostLagEnter(){
   VIEW_SV.length = 0;
@@ -3834,7 +3837,7 @@ function lagSnapshotForTick(){
   if(NET.role === 'host'){
     for(var k in LAGMS){ if(LAGMS.hasOwnProperty(k) && LAGMS[k] > mx) mx = LAGMS[k]; }
   }
-  mx = Math.max(0, Math.min(260, mx));
+  mx = Math.max(0, Math.min(500, mx));
   LAG_CUR = mx;
   LAG_SNAP = mx >= 20 ? histAt(mx) : null;
   LAG_SNAP_T = now;
@@ -5127,7 +5130,7 @@ function netHeartbeatStart(){
   /* 单独的测延迟心跳：比看门狗勤，客厅里 lag 一变就跟着变，判定回滚才不会用过时的数 */
   lagTimer = setInterval(function(){
     if(!ROOM.code || NET.role !== 'guest' || document.hidden) return;
-    try{ mqPub(JSON.stringify({ t:'ping', f:MYID, c:Date.now(), lg:Math.round(NET.lag || 0), sq:NET.lastSq || 0 })); }catch(e){}
+    try{ mqPub(JSON.stringify({ t:'ping', f:MYID, c:Date.now(), lg:Math.round(NET.lag || 0), vl:Math.round(NET.viewLag || 0), sq:NET.lastSq || 0 })); }catch(e){}
   }, LAG_PING_MS);
   /* 通道自查：让人一眼看出自己到底跑在"局域网直连"还是"公网中转"上。
      太多人拿线上链接测延迟，然后觉得优化没生效 —— 其实是没经过自己这台服务器。 */
@@ -5152,7 +5155,7 @@ function netHeartbeatStart(){
     if(NET.role === 'guest'){
       // 每 3 秒报个到：房主靠这个判断谁掉线了，掉线的人会被从盘面清掉
       // c= 发出时刻（房主原样回给 pong，用来量往返）；lg= 我这边的单程延迟估算（房主做判定回滚要用）
-      try{ mqPub(JSON.stringify({ t:'ping', f:MYID, c:Date.now(), lg:Math.round(NET.lag || 0), sq:NET.lastSq || 0 })); }catch(e){}
+      try{ mqPub(JSON.stringify({ t:'ping', f:MYID, c:Date.now(), lg:Math.round(NET.lag || 0), vl:Math.round(NET.viewLag || 0), sq:NET.lastSq || 0 })); }catch(e){}
       var gap = Date.now() - (ROOM.lastMsg || 0);
       if(gap > 12000 && !ROOM.started) setNetStatus('和房主失去联系了：房主可能退出了，回大厅重新进一个房');
     } else if(NET.role === 'host'){
@@ -5402,6 +5405,12 @@ function onRoomMsg(text){
       NET._rttPrev = _mn;
       NET.rttMax = Math.max(NET.rttMax || 0, _rtt);
       NET.lag = Math.max(0, Math.min(400, _lagNow));
+      /* 【关键】viewLag = 我屏幕上看到的世界，比"真实此刻"落后多少毫秒。
+         三部分：单程(RTT/2) + 半个快照间隔(收到的永远是一帧多之前的) + 平滑追赶的稳态误差。
+         以前这个值是在房主侧用「快照序号差」推的，但序号差里混进了 ping 自己的单程，
+         一个 220ms 往返会被算成 253ms（多算一整程），房主照着这个数延迟渲染，两端就越差越远。
+         客端自己算才准，算完上报给房主直接用。 */
+      NET.viewLag = Math.max(0, Math.min(500, Math.round(NET.lag + (NET.gapP50 || SNAP_MS) * 0.6 + 12)));
     }
     return;
   }
@@ -5414,7 +5423,16 @@ function onRoomMsg(text){
              不需要两端时钟对齐，也不怕上下行不对称——这是"他屏幕上落后我多少"的直读数。
          (b) 他自报的 RTT/2：只在 sq 缺失（旧版页面）时兜底。 */
       var _lg = -1;
-      if(m.sq && NET.snapSeq){ _lg = Math.max(0, Math.min(500, (NET.snapSeq - m.sq) * SNAP_MS)); }
+      /* 换算用的间隔必须是房主自己实测的发帧间隔（NET.gapReal），
+         不能写常量 SNAP_MS：房主一掉帧、或者渲染循环被拖慢，常量就不对了。 */
+      var _gapMs = NET.gapReal || SNAP_MS;
+      if(m.vl > 0){
+        /* 首选：客端自己算的"我画面落后多少毫秒"（上报字段 vl） */
+        _lg = Math.max(0, Math.min(500, m.vl));
+      } else if(m.sq && NET.snapSeq){
+        /* 兜底（老版本页面）：序号差里含 ping 自己的单程，要减掉，不然会多算一整程 */
+        _lg = Math.max(0, Math.min(500, (NET.snapSeq - m.sq) * _gapMs - (m.lg || 0)));
+      }
       if(_lg < 0) _lg = Math.max(0, Math.min(500, (typeof m.lg === 'number' ? m.lg : 0)));
       LAGMS[m.f] = LAGMS[m.f] == null ? _lg : (LAGMS[m.f]*0.7 + _lg*0.3);
       try{ mqPub(JSON.stringify({ t:'pong', to:m.f, f:MYID, c:m.c })); }catch(e){}
@@ -5784,10 +5802,27 @@ function buildSnap(includeBullets){
 
 /* ---- 房主：20Hz 发快照 ---- */
 function netHostTick(dt){
+  var iv = (ROOM.multi ? SNAP_MS/1000 : 0.05);
   NET.snapAcc += dt;
-  if(NET.snapAcc < (ROOM.multi ? SNAP_MS/1000 : 0.05)) return;
-  NET.snapAcc = 0;
+  if(NET.snapAcc < iv) return;
+  /* 【关键】这里原来是 `NET.snapAcc = 0`，等于把"超出的这一部分时间"扔掉。
+     60fps 下每帧 16.7ms，一帧不够 22ms、两帧 33.4ms 才发一次 —— 实际发帧率永远是
+     半个渲染帧率的整数倍（30Hz / 45Hz 都到不了 22ms），而且房主一掉帧就掉得更狠。
+     后果不只是发得少：房主算「客端落后几帧」时乘的是常量 22ms，实际间隔却是 33ms 起，
+     滞后量被少算三分之一，房主就不肯按真实滞后延迟渲染 —— 这就是两端画面不同步的直接原因。
+     改成减去一个周期，让累加器保留余数，平均间隔才真的等于 SNAP_MS。 */
+  NET.snapAcc -= iv;
+  if(NET.snapAcc > iv * 3) NET.snapAcc = 0;      // 长时间卡顿后别一次补发一堆
   if(!G) return;
+  /* 记录真实发帧间隔（EMA），后面换算"客端落后多少毫秒"要用它，不能用常量 */
+  var _nowS = performance.now();
+  if(NET._snapSentAt){
+    var _gap = _nowS - NET._snapSentAt;
+    if(_gap > 4 && _gap < 200){
+      NET.gapReal = NET.gapReal ? (NET.gapReal * 0.85 + _gap * 0.15) : _gap;
+    }
+  }
+  NET._snapSentAt = _nowS;
   var o = buildSnap(true);
   NET.mapDirty = [];
   netSend(o);
@@ -6259,7 +6294,8 @@ function netGuestTick(dt){
          机器人只跟快照走：房主延迟 mx 画，客端落后 mx 画，两边正好停在同一时刻。 */
       /* 前推量跟着实测滞后走：走局域网 3ms 就别推，走公网 200ms 就推 200ms。
          写死 140ms 的话，公网下还差 60ms(0.3 格)，局域网下又反过来超前 0.7 格。 */
-      var _mxS = Math.max(0, Math.min(0.28, (NET.lag || 0) / 1000));
+      /* 前推量 = 我画面落后多少就往前推多少（viewLag 含单程 + 快照周期 + 平滑） */
+      var _mxS = Math.max(0, Math.min(0.5, (NET.viewLag || NET.lag || 0) / 1000));
       var _lead = t.bot ? 0 : Math.max(0.02, _mxS || 0.14);
       if(_lead > 0 && t.svx != null && (Math.abs(t.svx) + Math.abs(t.svy) > 0.08)){
         var _lx = t.nx + t.svx * _lead, _ly = t.ny + t.svy * _lead;
@@ -8104,16 +8140,20 @@ document.getElementById('flipBtn').addEventListener('click', function(e){
 /* ---------- 个人设置（只影响自己） ---------- */
 /* 震屏默认给 0.45：命中/挨打/击杀都靠它加重量感（v1226m 前是 0 = 完全关，反馈全靠眼睛）。
    老存档里玩家自己设过就照旧用他的值；设置面板里仍可拉到 0 关掉。 */
-var US = { sens:1, shake: 0.45, assist:1 };
+var US = { sens:1, shake: 0, assist:1 };   // v6 起震屏默认关
 function loadUser(){
   try{
     var o = JSON.parse(localStorage.getItem('tank_m1_user') || '{}');
-    if(o && (o.v === 4 || o.v === 5)){ US.sens = o.sens != null ? o.sens : 1; US.shake = o.shake != null ? o.shake : 0.45; US.assist = o.assist != null ? o.assist : 1; }
-    /* v3 及更早：一次性回到默认（灵敏度 1.0 / 震屏 0.45 / 瞄准辅助开），之后自己改的照常记住 */
-    if(!o || (o.v !== 4 && o.v !== 5)){ try{ localStorage.setItem('tank_m1_user', JSON.stringify({v:5, sens:US.sens, shake:US.shake, assist:US.assist})); }catch(e){} }
+    /* 灵敏度 / 瞄准辅助：v4 起就有，老用户的调过的值继续保留 */
+    if(o && (o.v >= 4)){ US.sens = o.sens != null ? o.sens : 1; US.assist = o.assist != null ? o.assist : 1; }
+    /* 震屏：v6 起默认关。老配置里存的 0.45 是「旧默认」而不是用户自己调的，直接归零；
+       v6 之后用户自己拖过的值才记住 */
+    if(o && o.v >= 6 && o.shake != null) US.shake = o.shake; else US.shake = 0;
+    if(!o || o.v !== 6) saveUserNow();
   }catch(e){}
 }
-function saveUser(){ try{ localStorage.setItem('tank_m1_user', JSON.stringify({v:5, sens:US.sens, shake:US.shake, assist:US.assist})); }catch(e){} }
+function saveUser(){ saveUserNow(); }
+function saveUserNow(){ try{ localStorage.setItem('tank_m1_user', JSON.stringify({v:6, sens:US.sens, shake:US.shake, assist:US.assist})); }catch(e){} }
 loadUser();
 
 /* ---------- 设置面板 ---------- */
@@ -8676,7 +8716,7 @@ function netdbgRender(){
   var lines = [];
   lines.push('<b>网络诊断</b>  ' + (NET.role === 'host' ? '房主' : '客端') + ' · ' + via);
   lines.push('RTT  <b class="' + rttCls + '">' + rtt + 'ms</b>  抖动 ' + jit + '  峰值 ' + (NET.rttMax||0));
-  lines.push('单程 ' + (NET.lag||0) + 'ms（对端画面按此补偿）');
+  lines.push('单程 ' + (NET.lag||0) + 'ms  ·  画面滞后 ' + (NET.viewLag||0) + 'ms（对端按此对齐）');
   lines.push('快照 间隔 P50 <b class="' + gapCls + '">' + (NET.gapP50||0) + '</b> / P95 ' + (NET.gapP95||0) + 'ms');
   lines.push('丢包 <b class="' + lossCls + '">' + (NET.lossPct||0) + '%</b>  包 ' + (NET.bytes||0) + 'B');
   lines.push('FPS ' + (NET.fps||0) + '  失联接管 ' + (NET.shadowN||0) + ' 次');

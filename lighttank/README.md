@@ -1,6 +1,6 @@
 # lighttank · 坦克对战本地部署包
 
-> **当前版本：v1.0.2**（正式发布）
+> **当前版本：v1.0.3**（正式发布）
 > **线上地址：https://games.okppt.cc/arcade/lighttank/**
 > 服务器部署（Ubuntu 26.04 / 用户 okppt / `/opt/app/games/lighttank`）请看 **`DEPLOY.md`**；
 > systemd 与 nginx 配置在 **`deploy/`** 目录，可直接复制使用。

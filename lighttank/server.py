@@ -203,7 +203,11 @@ def _ws_write(wfile, lock, op, data):
 #
 # 现在改成：转发只往队列里塞（纳秒级），每个连接自己的写线程慢慢写。
 # 队列满了就丢最旧的帧 —— 对快照来说丢旧留新本来就是正确策略。
-WS_QUEUE_MAX = 96          # 每个连接最多压多少帧（约 2 秒的快照量），超了丢最旧
+WS_QUEUE_MAX = 96            # 每个连接最多压多少帧（约 2 秒的快照量），超了丢最旧
+
+# 调试用：给每条连接往下发的数据加固定延迟（秒），用来在本机模拟跨境链路。
+# 只在排查联机不同步时用，正常部署必须保持 0。
+RELAY_DELAY_S = 0.0
 
 
 class WsOut:
@@ -225,14 +229,16 @@ class WsOut:
         with self.cv:
             if self.closed:
                 return
+            due = (time.monotonic() + RELAY_DELAY_S) if RELAY_DELAY_S > 0 else 0.0
             if len(self.q) >= WS_QUEUE_MAX:
                 # 丢最旧的；pong 这类控制帧插队，不参与丢弃
                 self.q.popleft()
                 self.dropped += 1
+            item = (op, data, due)
             if prior:
-                self.q.appendleft((op, data))
+                self.q.appendleft(item)
             else:
-                self.q.append((op, data))
+                self.q.append(item)
             self.cv.notify()
 
     def _run(self):
@@ -242,7 +248,13 @@ class WsOut:
                     self.cv.wait()
                 if not self.q:
                     return
-                op, data = self.q.popleft()
+                if RELAY_DELAY_S > 0:
+                    # 调试用：到点才取出来发，等效给每条连接加一程固定延迟
+                    wait_for = self.q[0][2] - time.monotonic()
+                    if wait_for > 0:
+                        self.cv.wait(min(wait_for, 0.2))
+                        continue
+                op, data, _due = self.q.popleft()
             # flush 阻塞只影响这条连接自己的线程，不再拖累房间里的其他人
             if not _ws_write(self.wf, self.lock, op, data):
                 with self.cv:
@@ -347,9 +359,12 @@ class Handler(SimpleHTTPRequestHandler):
             self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         except Exception:
             pass
-        # 发送缓冲开大一点，弱网时少触发 flush 阻塞
+        # 发送缓冲故意压小到 32KB：应用层已经有「队列满丢最旧帧」的机制，
+        # 内核缓冲留大反而会在慢链路上悄悄积压（256KB / 54KB/s ≈ 4.7 秒），
+        # 表现就是「越打延迟越大」，而丢帧策略根本没机会生效。
+        # 32KB ≈ 0.6 秒，够吸收突发，又不会变成延迟黑洞。
         try:
-            self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 256 * 1024)
+            self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 32 * 1024)
         except Exception:
             pass
         out = WsOut(self.wfile)
@@ -601,11 +616,17 @@ def main():
     ap.add_argument("--cert", default="", help="自定义证书路径")
     ap.add_argument("--key", default="", help="自定义私钥路径")
     ap.add_argument("--ws-log", action="store_true", help="逐帧打印 WebSocket 中继日志（排查丢包时用，默认只每 5 秒汇总一行）")
+    ap.add_argument("--relay-delay-ms", type=int, default=0,
+                    help="【只用于排查】给每条连接往下发的数据加固定延迟(毫秒)，本机模拟跨境链路。"
+                         "例如 --relay-delay-ms 100 相当于单程 100ms。正常部署不要加。")
     args = ap.parse_args()
 
-    global WS_VERBOSE
+    global WS_VERBOSE, RELAY_DELAY_S
     if args.ws_log:
         WS_VERBOSE = True
+    if args.relay_delay_ms > 0:
+        RELAY_DELAY_S = args.relay_delay_ms / 1000.0
+        print("!! 调试模式：中继每条连接加 %.0f ms 单程延迟（正常部署不要开）" % args.relay_delay_ms)
 
     if not os.path.exists(os.path.join(ROOT, "index.html")):
         print("!! 没找到 index.html：请把本文件和坦克对战页面放在同一个文件夹里")
