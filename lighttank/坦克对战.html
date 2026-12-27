@@ -805,7 +805,7 @@
 <div id="aimKnob"></div>
 <div id="fireHint">按住开火</div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.12</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.13</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -1290,6 +1290,81 @@ var CAMPAIGN_MAPS = {
     '=.#....=#....#=.#.#.=',
     '=.#....=#....#=.#.#.=',
     '=.#....=......=.#.#.=',
+    '=====================',
+  ],
+  /* D 油库：三段都是开阔场，掩体散成小块 —— 视野通透，看得见桶也看得见守军，
+     打不打、先打哪个全靠自己判断。 */
+  D: [
+    '=====================',
+    '=......=......=.....=',
+    '=..##..=..##..=..#..=',
+    '=......=......=..#..=',
+    '=......=......=.....=',
+    '=..#...=...#..=.....=',
+    '=..#...=......=..#..=',
+    '=......=......=.....=',
+    '=......=......=#....=',
+    '=......3......3.....=',
+    '=......3......3.....=',
+    '=......3......3.....=',
+    '=......=......=.....=',
+    '=......=......=#....=',
+    '=..#...=......=.....=',
+    '=..#...=...#..=..#..=',
+    '=......=......=.....=',
+    '=......=......=..#..=',
+    '=..##..=..##..=.....=',
+    '=......=......=.....=',
+    '=====================',
+  ],
+  /* E 沙漏：两道横墙把每段切成"上中下"三条道，通道口错开 ——
+     走哪条道是每段都要重新做的决定，绕远路安全但慢，走近路快但正面吃火力。 */
+  E: [
+    '=====================',
+    '=......=......=.....=',
+    '=......=......=.....=',
+    '=......=......=.....=',
+    '=......=......=.....=',
+    '=#..###=###..#=##.##=',
+    '=......=......=.....=',
+    '=......=......=.....=',
+    '=......=......=.....=',
+    '=......3......3.....=',
+    '=......3......3.....=',
+    '=......3......3.....=',
+    '=......=......=.....=',
+    '=......=......=.....=',
+    '=......=......=.....=',
+    '=###..#=#..###=##.##=',
+    '=......=......=.....=',
+    '=......=......=.....=',
+    '=......=......=.....=',
+    '=......=......=.....=',
+    '=====================',
+  ],
+  /* F 双塔：柱阵。柱子只挡弹不挡路，但会切碎射界 ——
+     两台核心分列最上最下，打完一台必须横穿整张图去另一台。 */
+  F: [
+    '=====================',
+    '=......=......=.....=',
+    '=..#...=..#...=..#..=',
+    '=..##..=..##..=..#..=',
+    '=..#...=..#...=..#..=',
+    '=......=......=.....=',
+    '=......=......=.....=',
+    '=..##..=..##..=.....=',
+    '=......=......=..##.=',
+    '=......3......3.....=',
+    '=......3......3.....=',
+    '=......3......3.....=',
+    '=......=......=.....=',
+    '=..##..=..##..=.....=',
+    '=......=......=..##.=',
+    '=......=......=.....=',
+    '=......=......=.....=',
+    '=..#...=..#...=..#..=',
+    '=..##..=..##..=..#..=',
+    '=..#...=..#...=..#..=',
     '=====================',
   ],
 };
@@ -7335,6 +7410,12 @@ function loop(ts){
     NET._frames = 0; NET._fpsAt = ts;
   }
   if(running && !paused){
+    /* 限时关的剩余时间：走真实时钟，不走物理步长 —— 卡顿的时候不该"白赚"时间 */
+    if(mode === 'campaign' && CAM && CAM.tlMax && G && !G.over){
+      var _nowT = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+      CAM.tl = CAM.tlMax - (_nowT - CAM.t0) / 1000;
+      if(CAM.tl <= 0){ CAM.tl = 0; campTimeout(); }
+    }
     if(mode === 'net' && NET.role === 'guest'){
       if(netShadowGate()){
         // 接管：跑和房主同一套物理 —— 机器人自己决策、子弹真的判定命中、砖墙照碎
@@ -7403,6 +7484,11 @@ function loop(ts){
       } else {
         var _seg = campZoneOf(_heroC ? _heroC.x : 10);
         clockVal.textContent = CAM.level.id + ' · 第 ' + _seg + '/3 段';
+        if(CAM.tlMax){
+          var _tls = Math.max(0, Math.ceil(CAM.tl || 0));
+          clockVal.textContent += ' · ' + _tls + 's';
+          clockVal.style.color = (_tls <= 20) ? '#ff8b7a' : '';
+        } else if(clockVal.style.color) clockVal.style.color = '';
         if(_heroC && !_heroC.alive) _sub = '已阵亡';
         else {
           var _gateOpenAll = 1, _gateTxt = '';
@@ -8672,7 +8758,59 @@ var CAM_LEVELS = [
       { x:16.5, y:6.5,  z:3, k:'assault' },
       { x:16.5, y:14.5, z:3, k:'assault' }
     ],
-    boss:{ key:'ironwall', at:[17.5, 10.5] } }
+    boss:{ key:'ironwall', at:[17.5, 10.5] } },
+
+  /* 1-4：清场靠爆炸。桶比前几关都密，守军以重装为主 —— 硬对枪打不动，
+     把桶一发点着连锁炸，才是这一关的正解；乱开火的代价是把自己也炸了。 */
+  { id:'1-4', name:'油 库', map:'D', pool: 56, gates:[2,3], heroHp:6,
+    barrels:[ [3.0,3.0], [4.5,3.0], [11.5,3.0], [12.5,3.0], [17.5,3.0],
+              [3.0,17.0], [4.5,17.0], [11.5,17.0], [17.5,17.0] ],
+    brief:'油库守军全是重装。桶当炮弹用 —— 一发点着，连锁能清一片。',
+    cores:[ { x:18.0, y:10.5, hp:6, nm:'油 库 主 阀' } ],
+    supply:[ { x:2.5, y:10.5, t:'hp' }, { x:9.5, y:6.5, t:'ammo' }, { x:12.5, y:13.5, t:'hp' } ],
+    posts:[
+      { x:4.5, y:5.0,  z:1, k:'heavy' },
+      { x:4.5, y:15.0, z:1, k:'assault' },
+      { x:10.5, y:5.0, z:2, k:'heavy' },
+      { x:11.5, y:15.0, z:2, k:'heavy' },
+      { x:16.5, y:5.0, z:3, k:'assault' },
+      { x:16.5, y:15.5, z:3, k:'turret' }
+    ] },
+
+  /* 1-5：唯一一关有倒计时。压力从"会不会死"换成"来不来得及"，
+     走远路绕火力安全但会超时 —— 每段的路线都得算时间。 */
+  { id:'1-5', name:'沙 漏', map:'E', pool: 52, gates:[2,3], heroHp:6, timeLimit: 120,
+    barrels:[ [4.5,3.0], [11.0,3.0], [11.0,17.5], [17.0,17.5] ],
+    brief:'120 秒。三条道自己选：走远路安全但会超时，走近路快但正面吃火力。',
+    cores:[ { x:18.0, y:10.5, hp:5, nm:'计 时 引 信' } ],
+    supply:[ { x:2.5, y:10.5, t:'ammo' }, { x:9.5, y:10.5, t:'ammo' }, { x:12.5, y:10.5, t:'hp' } ],
+    posts:[
+      { x:4.5, y:2.5,  z:1, k:'assault' },
+      { x:4.5, y:18.0, z:1, k:'assault' },
+      { x:10.5, y:12.0, z:2, k:'heavy' },
+      { x:12.5, y:2.5,  z:2, k:'turret' },
+      { x:16.5, y:6.0,  z:3, k:'assault' },
+      { x:16.5, y:15.0, z:3, k:'heavy' }
+    ] },
+
+  /* 1-6：两台核心分列最上最下。打完一台要横穿整张图去另一台，
+     路上全程在守军的射界里 —— 路线怎么走、先打哪台，就是这一关的全部内容。 */
+  { id:'1-6', name:'双 塔', map:'F', pool: 64, gates:[3,3], heroHp:7,
+    barrels:[ [6.5,5.0], [10.5,10.5], [17.0,10.5], [6.0,15.5], [15.0,15.0] ],
+    brief:'上下各一座塔，都得拆。打完上面那台，得横穿全图去打下面那台。',
+    cores:[ { x:18.0, y:3.0,  hp:5, nm:'北 塔' },
+            { x:18.0, y:17.5, hp:5, nm:'南 塔' } ],
+    supply:[ { x:2.5, y:10.5, t:'ammo' }, { x:9.5, y:10.5, t:'hp' },
+             { x:13.0, y:3.0, t:'ammo' }, { x:13.0, y:17.5, t:'ammo' } ],
+    posts:[
+      { x:4.5, y:3.0,  z:1, k:'assault' },
+      { x:4.5, y:17.5, z:1, k:'assault' },
+      { x:10.5, y:4.0, z:2, k:'heavy' },
+      { x:10.5, y:16.5, z:2, k:'turret' },
+      { x:16.0, y:3.0, z:3, k:'heavy' },
+      { x:16.0, y:17.5, z:3, k:'heavy' },
+      { x:12.0, y:10.5, z:2, k:'assault' }
+    ] }
 ];
 
 /* 兵种：靠 hp / 速度 / 射速三个数拉开差异，AI 复用同一套 botInput。
@@ -8749,6 +8887,9 @@ function campaignStart(idx){
   sessionReset(); SESSION.active = false; SESSION.left = 0;   /* 战役没有总时长倒计时 */
   newRound(); resetHUD();
   CAM.t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+  /* 限时关：0 = 不限时。重试/检查点重开也从 CAM.t0 重新算，不会因为上一次拖时间而更难过 */
+  CAM.tlMax = (CAM.level && CAM.level.timeLimit) ? CAM.level.timeLimit : 0;
+  CAM.tl = CAM.tlMax;
 }
 
 /* =========================================================
@@ -9292,6 +9433,24 @@ function campWin(){
   $('campResRank').innerHTML = '';
   $('campResAgain').textContent = '再来一次';
   setTimeout(function(){ if(CAM) { hideRoundTip(); show('campRes'); sfxWin(); } }, 620);
+}
+
+/* 限时关超时：结算界面跟阵亡走同一套，只是标题和文案换成"超 时"，
+   并且不记阵亡次数（不是被打死的，别把 KDA 弄脏） */
+function campTimeout(){
+  if(!G || !CAM || CAM.dead) return;
+  G.over = true; running = false;
+  var hero = campHero();
+  CAM.kills = hero ? (hero.kills | 0) : CAM.kills;
+  var tt = $('campResTitle');
+  tt.textContent = '超 时'; tt.style.color = '#ffd76a'; tt.style.webkitTextFillColor = '#ffd76a';
+  var ck = CAM.ckGate | 0;
+  $('campResSub').innerHTML = CAM.level.id + ' ' + CAM.level.name + ' · 时间到，还有目标没拆完<br>'
+    + '击倒 ' + CAM.kills + ' 辆 · 重试会从第 ' + (ck + 1) + ' 段重新开始，升级保留';
+  $('campResRank').innerHTML = '';
+  $('campResAgain').textContent = '再试一次';
+  CAM.dead = true;
+  setTimeout(function(){ if(CAM) { hideRoundTip(); show('campRes'); sfxLose ? sfxLose() : sfxHit(); } }, 620);
 }
 
 function campFail(){
@@ -10433,7 +10592,9 @@ function openPanel(){
   if(h) h.textContent = (mode === 'net' || ROOM.multi || ROOM.code)
     ? '房间规则 · 全场统一'
     : '游戏规则（自己玩，改完立刻生效）';
-  if($('btnQuitGame')) $('btnQuitGame').style.display = (mode === 'net' || SESSION.active) ? '' : 'none';
+  /* 退出游戏：只要"在一局里"就该能退（联机 / 单人 / 战役都算），只有干坐在主菜单时没意义 */
+  if($('btnQuitGame')) $('btnQuitGame').style.display =
+    (mode === 'net' || mode === 'campaign' || mode === 'bot' || SESSION.active) ? '' : 'none';
   syncPanel(); syncUser(); lockPanel(); syncAudioState(); syncSwapTeam();
 }
 function closePanel(){
@@ -10486,26 +10647,37 @@ $('btnReset').addEventListener('click', function(){
   saveParams(); syncPanel(); pushRules();
 });
 
-/* 退出游戏：先点一次变红，再点一次才真的退 */
-var quitArm = 0;
-$('btnQuitGame').addEventListener('click', function(){
-  var el = this;
-  if(!quitArm){
-    el.classList.add('arm');
-    el.textContent = '再点一次确认退出';
-    clearTimeout(quitArm);
-    quitArm = setTimeout(function(){
-      el.classList.remove('arm');
-      el.textContent = '退出游戏';
-      quitArm = 0;
-    }, 2600);
-    return;
-  }
-  clearTimeout(quitArm); quitArm = 0;
-  el.classList.remove('arm');
-  el.textContent = '退出游戏';
-  doQuitGame();
-});
+/* 退出游戏：二次确认走一个独立弹窗，而不是"再点一次按钮"。
+   原因：手机上手指粗，第二次点击很容易落在同一位置被当成连续两点；
+   弹窗把"取消/退出"分到两个有间距的按钮上，误退的概率基本为零。 */
+function askQuitGame(){
+  var old = document.getElementById('quitAsk');
+  if(old) old.parentNode.removeChild(old);
+  var inCamp = (mode === 'campaign'), inNet = (mode === 'net' || ROOM.running);
+  var sub = inCamp ? '这一关的进度会丢掉（已通关的关卡记录不受影响）'
+          : inNet  ? '会离开当前房间，本局不算战绩'
+          :          '回到主菜单，本局不算战绩';
+  var wrap = document.createElement('div');
+  wrap.id = 'quitAsk';
+  wrap.className = 'overlay'; wrap.style.zIndex = '60';
+  wrap.innerHTML = '<div class="bdwrap" style="max-width:320px">'
+    + '<h2 style="font-size:17px;letter-spacing:2px">退 出 游 戏 ？</h2>'
+    + '<div class="sub" style="margin:8px 0 16px">' + sub + '</div>'
+    + '<div class="bfoot" style="display:flex;gap:10px">'
+    + '<div class="btn ghost" id="qCancel" style="flex:1">再 打 会</div>'
+    + '<div class="btn danger" id="qOk" style="flex:1">退 出</div>'
+    + '</div></div>';
+  document.body.appendChild(wrap);
+  sfxTap();
+  wrap.querySelector('#qCancel').addEventListener('click', function(){
+    wrap.parentNode && wrap.parentNode.removeChild(wrap); sfxTap();
+  });
+  wrap.querySelector('#qOk').addEventListener('click', function(){
+    wrap.parentNode && wrap.parentNode.removeChild(wrap);
+    doQuitGame();
+  });
+}
+$('btnQuitGame').addEventListener('click', askQuitGame);
 
 /* 房主离开房间：通知所有房客，否则他们会一直卡在"等房主点开始" */
 function netLeaveNotice(){
@@ -10522,6 +10694,8 @@ function netLeaveNotice(){
 function doQuitGame(){
   if(typeof wakeOff === 'function') wakeOff();
   closePanel();
+  /* 战役里退出：直接回主菜单，并且把 CAM/mode 一起清掉，不然会残留一个空关卡 */
+  if(mode === 'campaign'){ campaignExit(); return; }
   keys = Object.create(null); touchFire = false;
   if(mode === 'net' || ROOM.running){
     try{ if(ROOM.code) mqPub(JSON.stringify({ t:'bye', f:MYID, r:(NET.role||'guest') })); }catch(e){}
