@@ -805,7 +805,7 @@
 <div id="aimKnob"></div>
 <div id="fireHint">按住开火</div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.13</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.14</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -854,6 +854,7 @@
     <div id="campResRank"></div>
     <div class="campBtn">
       <div class="btn ghost" id="campResMenu">回主菜单</div>
+      <div class="btn" id="campResNext" style="display:none">继 续 推 进</div>
       <div class="btn" id="campResAgain">再来一次</div>
     </div>
   </div>
@@ -1295,27 +1296,27 @@ var CAMPAIGN_MAPS = {
   /* D 油库：三段都是开阔场，掩体散成小块 —— 视野通透，看得见桶也看得见守军，
      打不打、先打哪个全靠自己判断。 */
   D: [
-    '=====================',
-    '=......=......=.....=',
-    '=..##..=..##..=..#..=',
-    '=......=......=..#..=',
-    '=......=......=.....=',
-    '=..#...=...#..=.....=',
-    '=..#...=......=..#..=',
-    '=......=......=.....=',
-    '=......=......=#....=',
-    '=......3......3.....=',
-    '=......3......3.....=',
-    '=......3......3.....=',
-    '=......=......=.....=',
-    '=......=......=#....=',
-    '=..#...=......=.....=',
-    '=..#...=...#..=..#..=',
-    '=......=......=.....=',
-    '=......=......=..#..=',
-    '=..##..=..##..=.....=',
-    '=......=......=.....=',
-    '=====================',
+    '=======.======.======',
+    '=...................=',
+    '=..##.....##.....#..=',
+    '=................#..=',
+    '=...................=',
+    '=..#.......#........=',
+    '=..#.............#..=',
+    '=...................=',
+    '=..............#....=',
+    '=...................=',
+    '=...................=',
+    '=...................=',
+    '=...................=',
+    '=..............#....=',
+    '=..#................=',
+    '=..#.......#.....#..=',
+    '=...................=',
+    '=................#..=',
+    '=..##.....##........=',
+    '=...................=',
+    '=======.======.======',
   ],
   /* E 沙漏：两道横墙把每段切成"上中下"三条道，通道口错开 ——
      走哪条道是每段都要重新做的决定，绕远路安全但慢，走近路快但正面吃火力。 */
@@ -1801,6 +1802,16 @@ function newRound(){
     /* 先把关卡物件铺好：闸门 / 核心目标 / 自带补给 */
     G.gates = campBuildGates(CAM.level);
     G.cores = campBuildCores(CAM.level);
+    /* 守点关：那台要守的阀复用 cores 的渲染和受击判定，只是判定方向反过来（活着才算赢） */
+    if(CAM.level.kind === 'hold' && CAM.level.hold){
+      var _ha = CAM.level.hold.at || [10.5, 10.5];
+      G.cores = [ { x:_ha[0], y:_ha[1], hp:60, max:60, nm:'中 继 阀', alive:1, hold:1 } ];
+      CAM.holdT = CAM.level.hold.sec || 75;
+      CAM.waveN = 0; CAM.holdDone = 0;
+    }
+    if(CAM.level.kind === 'escape'){
+      CAM.escOn = 0; CAM.escT = (CAM.level.escape && CAM.level.escape.sec) || 90; CAM.escN = 0;
+    }
     campBuildBarrels(CAM.level);
     G.pickups = campBuildSupply(CAM.level);
     /* 检查点重开：已经打穿的门直接算开（地图上把门格清掉），不然要从第一道门重打 */
@@ -3331,7 +3342,8 @@ function stepBullets(dt){
         if(_bi >= 0){ campBarrelBoom(_bi); dead = true; break; }
       }
 
-      /* 战役目标物（指挥塔 / 发电机）：只吃玩家的炮，敌人打不坏自己的设施 */
+      /* 战役目标物（指挥塔 / 发电机）：只吃玩家的炮，敌人打不坏自己的设施。
+         唯一例外是守点关的中继阀 —— 那台是敌人要推倒的东西，它们的炮弹算数。 */
       if(!dead && G.cores && G.cores.length && b.owner === 1){
         for(var _ci=0; _ci<G.cores.length; _ci++){
           var _co = G.cores[_ci];
@@ -3340,7 +3352,8 @@ function stepBullets(dt){
             /* 核心目标有重型掩体：玩家还没推进到它那一段时，炮弹被护盾吃掉、不掉血。
                不然破完第一道门就能从段2 隔空狙击它，"必须推到跟前"就成了一句空话。 */
             var _heroT = (typeof campHero === 'function') ? campHero() : null;
-            if(_heroT && _heroT.alive && campZoneOf(_heroT.x) < campZoneOf(_co.x)){
+            /* 护盾只挡玩家的隔空狙击；守点关敌人的炮弹不该被它吃掉，否则阀永远掉不了血 */
+            if(b.owner === 1 && _heroT && _heroT.alive && campZoneOf(_heroT.x) < campZoneOf(_co.x)){
               burst(b.x, b.y, 8, '#8fd0ff');
               if(typeof campShieldTip === 'function') campShieldTip();
               dead = true; break;
@@ -3379,6 +3392,22 @@ function botInput(t, dt){
     if(od < best){ best = od; foe = o; }
   }
   if(!foe) return {x:0,y:0,fire:false};
+  /* 守点关专用：敌人不追玩家，追的是那台中继阀。
+     这样它们是"往你的阵地压"，而不是"围着你这个人转" ——
+     站位、挡枪、用桶解场才有意义，也才不会五台挤成一坨。 */
+  if(t.pushTo){
+    var _pa = Math.atan2(t.pushTo[1] - t.y, t.pushTo[0] - t.x);
+    var _pd = len(t.pushTo[0] - t.x, t.pushTo[1] - t.y);
+    /* 瞄的是阀。玩家挡在弹道上就替阀挨枪，站边上就是纯粹的输出位 ——
+       这跟"五个人围着你打"是两种完全不同的玩法。 */
+    var _aimP = Math.atan2(t.pushTo[1] - t.y, t.pushTo[0] - t.x) + (((t.id | 0) % 3) - 1) * 0.035;
+    var _canF = los(t.x, t.y, t.pushTo[0], t.pushTo[1]) && _pd < CAMP_RANGE;
+    if(_pd > 1.6){
+      if(!hitMap(t.x + Math.cos(_pa) * 0.55, t.y + Math.sin(_pa) * 0.55, tankMoveR(t) + 0.06))
+        return { x: Math.cos(_pa), y: Math.sin(_pa), fire: _canF, aimAng: _aimP };
+    }
+    return { x:0, y:0, fire: _canF, aimAng: _aimP };
+  }
   /* ---- 战役驻守：敌人守着自己那一段，玩家没推上来之前不冲脸 ----
      这是"闯关"节奏的来源：是你去打它，不是等它来找你。
      激活后可以追，但跑出守位太远就回位，不会跟着玩家跨图跑。 */
@@ -7411,6 +7440,7 @@ function loop(ts){
   }
   if(running && !paused){
     /* 限时关的剩余时间：走真实时钟，不走物理步长 —— 卡顿的时候不该"白赚"时间 */
+    if(mode === 'campaign' && CAM && G && !G.over && !paused) campTick(dt);
     if(mode === 'campaign' && CAM && CAM.tlMax && G && !G.over){
       var _nowT = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
       CAM.tl = CAM.tlMax - (_nowT - CAM.t0) / 1000;
@@ -7501,7 +7531,18 @@ function loop(ts){
               }
             }
           }
-          if(!_gateOpenAll) _sub = _gateTxt;
+          var _lvk = (CAM.level && CAM.level.kind) || '';
+          if(_lvk === 'hold'){
+            _sub = '守 住 ' + Math.max(0, Math.ceil(CAM.holdT || 0)) + 's';
+            _gateOpenAll = 0;
+          } else if(_lvk === 'escape' && CAM.escOn){
+            _sub = '撤 离 ' + Math.max(0, Math.ceil(CAM.escT || 0)) + 's';
+            _gateOpenAll = 0;
+          } else if(_lvk === 'escape'){
+            _sub = '拆 引 信';
+            _gateOpenAll = 0;
+          }
+          if(!_gateOpenAll) _sub = _sub || _gateTxt;
           else {
             var _coreTxt = '', _coreN = 0;
             if(G.cores && G.cores.length){
@@ -8011,6 +8052,7 @@ function render(){
   }
 
   // 战役核心目标物（画在坦克下面，车压过去能盖住）
+  drawEscape(s);
   drawBarrels(s);
   drawCores(s);
 
@@ -8151,6 +8193,35 @@ function specHudOn(){
 /* ---- 战役核心目标物：八边形工业装置 + 呼吸光晕 + 头顶血条 ----
    必须一眼和坦克区分开：它不朝你转炮口、底下没有坦克履带的纹路、
    中间是一颗在跳的芯。玩家看到它就知道"这个要打"。 */
+/* 撤离点：绿色呼吸圈 + 旋转虚环。没激活时压暗（只是地标），
+   拆完引信后变亮并加速呼吸 —— 一眼能看出"现在该往回跑了"。 */
+function drawEscape(s){
+  if(!G || !CAM || mode !== 'campaign') return;
+  var lv = CAM.level || {};
+  if(lv.kind !== 'escape' || !lv.escape) return;
+  var at = lv.escape.at, px = wx(at[0]), py = wy(at[1]);
+  var on = !!CAM.escOn;
+  var R = s * 1.5;
+  var pulse = on ? (0.55 + 0.45 * Math.abs(Math.sin(G.t * 3.4))) : 0.28;
+  var gl = ctx.createRadialGradient(px, py, 0, px, py, R * 1.6);
+  gl.addColorStop(0, 'rgba(90,230,150,' + (0.30 * pulse).toFixed(3) + ')');
+  gl.addColorStop(1, 'rgba(90,230,150,0)');
+  ctx.fillStyle = gl;
+  ctx.beginPath(); ctx.arc(px, py, R * 1.6, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = 'rgba(120,240,170,' + (on ? 0.95 : 0.45) + ')';
+  ctx.lineWidth = Math.max(2, s * 0.075);
+  ctx.setLineDash([s * 0.28, s * 0.2]);
+  ctx.lineDashOffset = -G.t * (on ? 26 : 10);
+  ctx.beginPath(); ctx.arc(px, py, R, 0, Math.PI * 2); ctx.stroke();
+  ctx.setLineDash([]);
+  if(on){
+    ctx.fillStyle = 'rgba(150,255,200,.95)';
+    ctx.font = 'bold ' + Math.round(Math.max(11, s * 0.34)) + 'px system-ui,sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('撤 离', px, py - R - s * 0.34);
+  }
+}
+
 /* 油桶：红桶 + 顶盖高光 + 中心白色警示三角 + 轻微的呼吸红光。
    红色在这个满是蓝灰钢墙的场景里最跳，玩家一眼就能看见"那里有能炸的东西"。 */
 function drawBarrels(s){
@@ -8704,6 +8775,9 @@ drawMapThumbs(); syncMenuRules();
    复用：坦克物理、弹道、地图、渲染、音效、现有 botInput 的追击走位
    ========================================================= */
 var CAM = null;                 /* 当前这一关的运行时状态，null = 不在战役里 */
+/* 一整个战役的战果：六关是同一条线，不是六个独立小关。
+   升级、累计击倒、累计用时都挂在这里，过一关带到下一关 —— 这是"连贯"的具体做法。 */
+var CAM_RUN = null;             /* { up, kills, deaths, tAll, lvIdx } */
 var CAM_PICK = [];              /* 本次三选一抽出来的三项 */
 var CAM_SAVE_KEY = 'tank_campaign_v1';
 /* 三关三张自己的纵深图（CAMPAIGN_MAPS.A/B/C），不复用对战那 9 张。
@@ -8719,7 +8793,7 @@ var CAM_SAVE_KEY = 'tank_campaign_v1';
    还能连锁引爆、顺带炸塌周围的砖。这是给玩家的"以弱胜强"工具 ——
    一关只有几发弹药，先把桶点了再补枪，比硬碰硬划算得多。 */
 var CAM_LEVELS = [
-  { id:'1-1', name:'边 卡', map:'A', pool: 46, gates:[2,2], heroHp:6,
+  { id:'1-1', name:'边 卡', map:'A', pool: 46, gates:[2,2], heroHp:6, kind:'push',
     barrels:[ [6.5,4.5], [4.5,15.5], [9.5,4.5], [12.0,14.0], [17.0,4.5] ],
     brief:'打穿两道闸门，拆掉最里侧的指挥塔。',
     cores:[ { x:17.5, y:10.5, hp:5, nm:'指 挥 塔' } ],
@@ -8733,7 +8807,7 @@ var CAM_LEVELS = [
       { x:18.5, y:16.5, z:3, k:'assault' }
     ] },
 
-  { id:'1-2', name:'回 廊', map:'B', pool: 50, gates:[2,3], heroHp:6,
+  { id:'1-2', name:'回 廊', map:'B', pool: 50, gates:[2,3], heroHp:6, kind:'push',
     barrels:[ [5.0,4.5], [12.5,15.0], [15.6,7.0] ],
     brief:'回廊尽头是两台发电机。两台都炸掉才算过，守卫可以绕。',
     cores:[ { x:17.5, y:4.5,  hp:5, nm:'发 电 机 甲' },
@@ -8762,31 +8836,28 @@ var CAM_LEVELS = [
 
   /* 1-4：清场靠爆炸。桶比前几关都密，守军以重装为主 —— 硬对枪打不动，
      把桶一发点着连锁炸，才是这一关的正解；乱开火的代价是把自己也炸了。 */
-  { id:'1-4', name:'油 库', map:'D', pool: 56, gates:[2,3], heroHp:6,
-    barrels:[ [3.0,3.0], [4.5,3.0], [11.5,3.0], [12.5,3.0], [17.5,3.0],
-              [3.0,17.0], [4.5,17.0], [11.5,17.0], [17.5,17.0] ],
-    brief:'油库守军全是重装。桶当炮弹用 —— 一发点着，连锁能清一片。',
-    cores:[ { x:18.0, y:10.5, hp:6, nm:'油 库 主 阀' } ],
-    supply:[ { x:2.5, y:10.5, t:'hp' }, { x:9.5, y:6.5, t:'ammo' }, { x:12.5, y:13.5, t:'hp' } ],
-    posts:[
-      { x:4.5, y:5.0,  z:1, k:'heavy' },
-      { x:4.5, y:15.0, z:1, k:'assault' },
-      { x:10.5, y:5.0, z:2, k:'heavy' },
-      { x:11.5, y:15.0, z:2, k:'heavy' },
-      { x:16.5, y:5.0, z:3, k:'assault' },
-      { x:16.5, y:15.5, z:3, k:'turret' }
-    ] },
+  /* 1-4 不是推进关，是"守点"：不再往前走，而是站住中间那台中继阀，
+     扛住三波从左右两端压上来的装甲。整关没有闸门、没有要拆的目标 ——
+     玩法从"往里打"换成"别被推走"，这是前四关里第一次角色反过来。 */
+  { id:'1-4', name:'油 库', map:'D', pool: 60, gates:[], heroHp:8, kind:'hold',
+    barrels:[ [5.5,8.0], [6.5,13.0], [14.5,8.0], [15.5,13.0], [10.0,4.0], [10.5,17.0] ],
+    brief:'守住中继阀 75 秒。三波装甲从左右同时压上，阀被推平就输。',
+    hold:{ at:[10.5,10.5], sec:75, waves:3 },
+    cores:[],
+    supply:[ { x:2.5, y:10.5, t:'ammo' }, { x:18.0, y:10.5, t:'hp' },
+             { x:9.0, y:10.5, t:'ammo' }, { x:12.0, y:10.5, t:'hp' } ],
+    posts:[] },
 
-  /* 1-5：唯一一关有倒计时。压力从"会不会死"换成"来不来得及"，
-     走远路绕火力安全但会超时 —— 每段的路线都得算时间。 */
-  { id:'1-5', name:'沙 漏', map:'E', pool: 52, gates:[2,3], heroHp:6, timeLimit: 120,
+  /* 1-5 也不是推进关，是"拿了就跑"：拆掉引信的那一刻才真正开始 ——
+     90 秒内跑回出生点撤离，路上会不停刷追兵。往前打的时候是猎手，往回跑的时候是猎物。 */
+  { id:'1-5', name:'沙 漏', map:'E', pool: 54, gates:[2,4], heroHp:6, kind:'escape',
     barrels:[ [4.5,3.0], [11.0,3.0], [11.0,17.5], [17.0,17.5] ],
-    brief:'120 秒。三条道自己选：走远路安全但会超时，走近路快但正面吃火力。',
+    brief:'先拆掉最深处的引信，然后 90 秒内跑回起点撤离。追兵不会停。',
     cores:[ { x:18.0, y:10.5, hp:5, nm:'计 时 引 信' } ],
+    escape:{ at:[2.2,10.5], sec:90 },
     supply:[ { x:2.5, y:10.5, t:'ammo' }, { x:9.5, y:10.5, t:'ammo' }, { x:12.5, y:10.5, t:'hp' } ],
     posts:[
       { x:4.5, y:2.5,  z:1, k:'assault' },
-      { x:4.5, y:18.0, z:1, k:'assault' },
       { x:10.5, y:12.0, z:2, k:'heavy' },
       { x:12.5, y:2.5,  z:2, k:'turret' },
       { x:16.5, y:6.0,  z:3, k:'assault' },
@@ -8795,7 +8866,7 @@ var CAM_LEVELS = [
 
   /* 1-6：两台核心分列最上最下。打完一台要横穿整张图去另一台，
      路上全程在守军的射界里 —— 路线怎么走、先打哪台，就是这一关的全部内容。 */
-  { id:'1-6', name:'双 塔', map:'F', pool: 64, gates:[3,3], heroHp:7,
+  { id:'1-6', name:'双 塔', map:'F', pool: 64, gates:[3,3], heroHp:7, kind:'twin',
     barrels:[ [6.5,5.0], [10.5,10.5], [17.0,10.5], [6.0,15.5], [15.0,15.0] ],
     brief:'上下各一座塔，都得拆。打完上面那台，得横穿全图去打下面那台。',
     cores:[ { x:18.0, y:3.0,  hp:5, nm:'北 塔' },
@@ -8864,21 +8935,25 @@ function campaignEnter(){
 function campaignExit(){
   hide('campaign'); hide('wavePick'); hide('campRes');
   var _bb = document.getElementById('bossBar'); if(_bb) _bb.classList.add('hide');
-  CAM = null; mode = 'menu'; running = false;
+  CAM = null; CAM_RUN = null; mode = 'menu'; running = false;
   show('menu');
 }
 
 /* ---- 开一关 ---- */
-function campaignStart(idx){
+function campaignStart(idx, keepRun){
   idx = idx | 0;
   var lv = CAM_LEVELS[idx] || CAM_LEVELS[0];
+  /* keepRun = 从上一关接着打（不是重开） */
+  if(!keepRun || !CAM_RUN) CAM_RUN = { up:{ dmgN:0, spdMul:1, heal:0, shield:0 }, kills:0, deaths:0, tAll:0, lvIdx:0 };
+  CAM_RUN.lvIdx = idx;
   CAM = {
     lvIdx: idx, level: lv, map: lv.map,
     pool: lv.pool || 45,
     gatesN: (lv.gates || []).length,
     ckGate: 0, ck: null,             /* 检查点：过了几道门、当时的血和备弹 */
-    up: { dmgN:0, spdMul:1, heal:0, shield:0 },
-    kills: 0, deaths: 0, t0: 0, picking: false, dead: false,
+    up: { dmgN: CAM_RUN.up.dmgN | 0, spdMul: CAM_RUN.up.spdMul || 1,
+          heal: CAM_RUN.up.heal | 0, shield: CAM_RUN.up.shield | 0 },
+    kills: CAM_RUN.kills | 0, deaths: CAM_RUN.deaths | 0, t0: 0, picking: false, dead: false,
     bossOn: 0, bossPending: 0
   };
   hide('campaign'); hide('wavePick'); hide('campRes'); hide('result'); hideRoundTip();
@@ -9336,6 +9411,31 @@ function campCheck(){
   /* 有 Boss 在场：小兵清不清都不算过关，只有把 Boss 打掉才算 */
   var boss = campBoss();
   if(boss){ if(!boss.alive) campWin(); return; }
+  var lv = CAM.level || {};
+  /* 守点关：目标是"别让它被推平"，不再是"把目标拆掉" —— 判定整个反过来 */
+  if(lv.kind === 'hold'){
+    if(G.cores && G.cores.length){
+      for(var hi=0;hi<G.cores.length;hi++) if(G.cores[hi].alive) return;
+      campHoldLost(); return;
+    }
+    return;
+  }
+  /* 撤离关：拆掉引信只是"偷到了"，真正过关要跑回去（在 campTick 里判），这里只负责点火 */
+  if(lv.kind === 'escape'){
+    if(G.cores && G.cores.length && !CAM.escOn){
+      var _left = 0;
+      for(var ei=0;ei<G.cores.length;ei++) if(G.cores[ei].alive) _left++;
+      if(_left === 0){
+        CAM.escOn = 1;
+        CAM.escT = (lv.escape && lv.escape.sec) || 90;
+        CAM.escNext = 1.5;
+        G.flash = 1; G.shake = Math.min((G.shake||0) + 3, 6);
+        campTip('引 信 已 拆 · ' + Math.round(CAM.escT) + ' 秒内撤回起点', '#ffd76a');
+        sfxClock(1);
+      }
+    }
+    return;
+  }
   /* 有关卡目标物：全部摧毁即过关。
      这是"关卡"和"一打四"最本质的一条分界 —— 剩下的敌人不用管，打掉目标就能走。 */
   if(G.cores && G.cores.length){
@@ -9409,6 +9509,131 @@ function campSpawnBoss(){
   campTip('铁 壁 出 动 · 打掉它才算通关', '#ff6a4a');
 }
 
+/* =========================================================
+   守点 / 撤离 —— 这两种关不是"往里打"，是两种不同的压力
+   ---------------------------------------------------------
+   hold ：站着不动扛时间，敌人从两端不断压上来，中继阀被推平就输
+   escape：拆完就变成猎物，往回跑的路上追兵不停刷
+   计时都走真实秒数（dt），卡顿不会白赚时间。
+   ========================================================= */
+function campSpawnWave(n){
+  if(!G || !CAM) return;
+  var cnt = Math.min(3, 1 + (n | 0));          /* 三波 2 / 3 / 3 台，靠位置和火力收紧，不靠堆数量 */
+  var kinds = ['assault','assault','heavy','turret'];
+  var ys = [3.5, 6.0, 10.5, 15.0, 17.5, 8.5, 12.5];
+  var idc = 700 + (n | 0) * 10;
+  for(var i=0;i<cnt;i++){
+    var fromLeft = (i % 2 === 0);
+    var px = fromLeft ? 2.5 : 18.5;
+    var py = ys[(i + (n|0)) % ys.length];
+    if(hitMap(px, py, MOVE_R + 0.12)) py = 10.5;
+    var k = kinds[i % kinds.length];
+    var ud = CAMP_UNIT[k] || CAMP_UNIT.assault;
+    var e = makeTank(idc + i, px, py, TEAM_B[(i + (n|0)) % TEAM_B.length], true,
+                     ud.nm + ' ' + (n|0) + '-' + (i+1), false, 1);
+    var _ehp = Math.max(2, (ud.hp | 0) - 1);        /* 守点关的对手比推进关脆一档，不然七辆打不完 */
+    e.kind = k; e.hp = _ehp; e.hpMax = _ehp;
+    e.spdMul = ud.spdMul; e.coolMul = (ud.coolMul || 1) * 1.25;  /* 射速略压：它们的任务是推阀，不是点杀你 */
+    if(ud.hold) e.hold = 1;
+    if(k === 'heavy') e.r = 0.5;
+    /* 守点关不给 guard：这帮人就是要一路压过来，不是守阵地 */
+    e.awake = 1;
+    if(CAM.level.hold && CAM.level.hold.at) e.pushTo = [CAM.level.hold.at[0], CAM.level.hold.at[1]];
+    G.tanks.push(e);
+  }
+  G.shake = Math.min((G.shake||0) + 1.6, 4);
+  campTip('第 ' + (n|0) + ' 波 · ' + cnt + ' 台从两翼压上来', '#ff9a6a');
+}
+
+/* 撤离途中的追兵：刷在玩家两侧 5~7 格，逼你边走边打，不能一路直线跑 */
+function campSpawnChaser(){
+  if(!G || !CAM) return;
+  var hero = campHero();
+  if(!hero || !hero.alive) return;
+  var found = 0;
+  for(var tryi=0; tryi<14 && found<2; tryi++){
+    var a = Math.random() * Math.PI * 2, rad = 5.0 + Math.random() * 2.2;
+    var px = hero.x + Math.cos(a) * rad, py = hero.y + Math.sin(a) * rad;
+    if(px < 1.4 || py < 1.4 || px > N-1.4 || py > N-1.4) continue;
+    if(hitMap(px, py, MOVE_R + 0.12)) continue;
+    var e = makeTank(800 + (CAM.escN = (CAM.escN|0) + 1), px, py,
+                     TEAM_B[found % TEAM_B.length], true, '追 兵 ' + (CAM.escN), false, 1);
+    e.kind = 'assault'; e.hp = 2; e.hpMax = 2;
+    e.spdMul = 1.3; e.coolMul = 0.9; e.awake = 1;
+    G.tanks.push(e);
+    found++;
+  }
+}
+
+/* 守点/撤离的每帧推进：dt 是真实秒数 */
+function campTick(dt){
+  if(!G || !CAM || G.over || CAM.picking) return;
+  var lv = CAM.level || {}, hero = campHero();
+  if(!hero || !hero.alive) return;
+
+  if(lv.kind === 'hold' && !CAM.holdDone){
+    if(!CAM.holdT) CAM.holdT = lv.hold.sec;
+    CAM.holdT -= dt;
+    /* 按总时长均分成 waves 波，到点就刷 */
+    var total = lv.hold.sec || 75, wn = lv.hold.waves || 3;
+    var warm = 10;                                  /* 开局 10 秒不刷：先给你跑到阀边上的时间 */
+    var elapsed = total - Math.max(0, CAM.holdT);
+    var need = elapsed < warm ? 0
+             : Math.min(wn, Math.floor((elapsed - warm) / ((total - warm) / wn)) + 1);
+    while((CAM.waveN | 0) < need){
+      CAM.waveN = (CAM.waveN | 0) + 1;
+      campSpawnWave(CAM.waveN);
+    }
+    if(CAM.holdT <= 0){ CAM.holdT = 0; CAM.holdDone = 1; campWin(); return; }
+    /* 阀的掉血：按"有几辆车贴在阀边上"算，不靠敌人炮弹随机命中 ——
+       这样难度是可控的（清掉车 = 压力立刻下去），也不会因为流弹运气好一发就打没。 */
+    if(G.cores && G.cores[0] && G.cores[0].alive){
+      var vx = G.cores[0].x, vy = G.cores[0].y, press = 0;
+      for(var pi=0; pi<G.tanks.length; pi++){
+        var pt = G.tanks[pi];
+        if(!pt.alive || pt.isLocal) continue;
+        if(len(pt.x - vx, pt.y - vy) < 2.0) press++;
+      }
+      if(press > 0){
+        G.cores[0].hp -= press * 0.42 * dt;
+        if((G.tick | 0) !== Math.floor(G.t * 6)) G.tick = Math.floor(G.t * 6);
+        if(G.cores[0].hp <= 0){
+          G.cores[0].hp = 0; G.cores[0].alive = 0; campHoldLost(); return;
+        }
+      }
+    }
+  }
+
+  if(lv.kind === 'escape' && CAM.escOn){
+    CAM.escT -= dt;
+    CAM.escNext = (CAM.escNext || 0) - dt;
+    if(CAM.escNext <= 0){ CAM.escNext = 6.0; campSpawnChaser(); }
+    var ea = lv.escape.at;
+    if(len(hero.x - ea[0], hero.y - ea[1]) < 1.6){
+      campTip('已 撤 离', '#7fe0a0');
+      campWin(); return;
+    }
+    if(CAM.escT <= 0){ CAM.escT = 0; campTimeout(); return; }
+  }
+}
+
+/* 守点失败：阀被推平。走一套自己的结算文案，别写成"阵亡" */
+function campHoldLost(){
+  if(!G || !CAM || CAM.dead) return;
+  G.over = true; running = false; CAM.dead = true;
+  var hero = campHero();
+  CAM.kills = hero ? (hero.kills | 0) : CAM.kills;
+  CAM.deaths = (CAM.deaths | 0) + 1;
+  var tt = $('campResTitle');
+  tt.textContent = '失 守'; tt.style.color = '#ff8b7a'; tt.style.webkitTextFillColor = '#ff8b7a';
+  var left = Math.max(0, Math.ceil(CAM.holdT || 0));
+  $('campResSub').innerHTML = CAM.level.id + ' ' + CAM.level.name + ' · 中继阀被推平了<br>'
+    + '还差 ' + left + ' 秒守住 · 击倒 ' + CAM.kills + ' 辆 · 重试从头开始，升级保留';
+  $('campResRank').innerHTML = '';
+  $('campResAgain').textContent = '重 试';
+  setTimeout(function(){ if(CAM) { hideRoundTip(); show('campRes'); sfxLose(); } }, 620);
+}
+
 /* ---- 结算 ---- */
 function campWin(){
   if(!G || !CAM) return;
@@ -9425,13 +9650,27 @@ function campWin(){
   if(!save[CAM.level.id] || (rank[grade] || 0) > (rank[save[CAM.level.id]] || 0)){
     save[CAM.level.id] = grade; campSaveSet(save);
   }
+  /* 战果带进下一关：升级、累计击倒、累计用时 */
+  if(CAM_RUN){
+    CAM_RUN.up = { dmgN: CAM.up.dmgN | 0, spdMul: CAM.up.spdMul || 1,
+                   heal: CAM.up.heal | 0, shield: CAM.up.shield | 0 };
+    CAM_RUN.kills = CAM.kills | 0;
+    CAM_RUN.tAll = (CAM_RUN.tAll || 0) + sec;
+  }
+  var _nextLv = CAM_LEVELS[(CAM.lvIdx | 0) + 1];
+  if($('campResNext')){
+    if(_nextLv){ $('campResNext').style.display = ''; $('campResNext').textContent = '下 一 关 · ' + _nextLv.id; }
+    else $('campResNext').style.display = 'none';
+  }
   var tt = $('campResTitle');
   tt.textContent = '通 关'; tt.style.color = '#7fe0a0'; tt.style.webkitTextFillColor = '#7fe0a0';
+  var _prog = '战役 ' + (((CAM.lvIdx | 0) + 1)) + '/' + CAM_LEVELS.length;
   $('campResSub').innerHTML = CAM.level.id + ' ' + CAM.level.name
-    + ' · 评级 <b style="color:#ffd76a">' + grade + '</b><br>'
-    + '用时 ' + fmtClock(sec) + ' · 击倒 ' + CAM.kills + ' 辆 · 阵亡 ' + CAM.deaths + ' 次';
+    + ' · 评级 <b style="color:#ffd76a">' + grade + '</b> · ' + _prog + '<br>'
+    + '本关用时 ' + fmtClock(sec) + ' · 累计击倒 ' + CAM.kills + ' 辆 · 阵亡 ' + CAM.deaths + ' 次'
+    + (_nextLv ? ('<br><span style="opacity:.75">下一关 ' + _nextLv.id + ' ' + _nextLv.name + ' —— ' + _nextLv.brief + '</span>') : '');
   $('campResRank').innerHTML = '';
-  $('campResAgain').textContent = '再来一次';
+  $('campResAgain').textContent = '再 打 一 遍';
   setTimeout(function(){ if(CAM) { hideRoundTip(); show('campRes'); sfxWin(); } }, 620);
 }
 
@@ -9502,6 +9741,14 @@ if($('campLvList')) $('campLvList').addEventListener('click', function(e){
 if($('pickRow')) $('pickRow').addEventListener('click', function(e){
   var el = e.target.closest('.pickCard'); if(!el) return;
   campApplyPick(el.getAttribute('data-k'));
+});
+if($('campResNext')) $('campResNext').addEventListener('click', function(){
+  sfxTap();
+  if(!CAM) return;
+  var n = (CAM.lvIdx | 0) + 1;
+  if(!CAM_LEVELS[n]) return;
+  hide('campRes');
+  campaignStart(n, true);          /* true = 继承升级和累计战果 */
 });
 if($('campResAgain')) $('campResAgain').addEventListener('click', function(){
   if(!CAM) return;
