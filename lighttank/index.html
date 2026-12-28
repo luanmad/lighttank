@@ -825,7 +825,7 @@
 <div id="fireHint">按住开火</div>
 <div id="tacBar" class="hide"></div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.15</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.16</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -7551,8 +7551,15 @@ function loop(ts){
         _sub = (_heroC && !_heroC.alive) ? '已阵亡'
              : ('装甲 ' + Math.max(0, _bss.hp) + '/' + (_bss.hpMax || 1) + ' · 第 ' + (_bss.phase || 1) + ' 阶段');
       } else {
-        var _seg = campZoneOf(_heroC ? _heroC.x : 10);
-        clockVal.textContent = CAM.level.id + ' · 第 ' + _seg + '/3 段';
+        if(CAM_EXP && CAM_EXP.on){
+          /* 远征：显示"走到第几段 + 这一段的随机条件"，这是玩家判断当前局势最该看的一行 */
+          var _md = CAM_EXP.mods[CAM_EXP.seg] || {};
+          clockVal.textContent = '远 征 ' + ((CAM_EXP.seg | 0) + 1) + '/' + CAM_EXP.order.length
+                               + ' · ' + (_md.nm || '');
+        } else {
+          var _seg = campZoneOf(_heroC ? _heroC.x : 10);
+          clockVal.textContent = CAM.level.id + ' · 第 ' + _seg + '/3 段';
+        }
         if(CAM.tlMax){
           var _tls = Math.max(0, Math.ceil(CAM.tl || 0));
           clockVal.textContent += ' · ' + _tls + 's';
@@ -8988,6 +8995,18 @@ function campaignEnter(){
   sfxTap();
   var box = $('campLvList'); if(!box) return;
   var save = campSaveGet(), html = '';
+  /* 最上面一张「远征」：这是唯一每局都不一样的入口，也是"想再打一遍"的落点 */
+  var _best = expSaveGet();
+  html += '<div class="campLv" data-exp="1" style="border-color:rgba(255,215,106,.45);'
+    +      'background:linear-gradient(90deg,rgba(80,54,14,.55),rgba(24,34,46,.6))">'
+    +   '<div class="no" style="color:#ffd76a;font-size:13px;line-height:1.15">远<br>征</div>'
+    +   '<div style="flex:1;min-width:0"><div class="nm" style="color:#ffd76a">远 征 · 随 机 路 线</div>'
+    +     '<div class="dc">五段随机图 + 每段随机条件 · 一条命 · 血跨段继承</div>'
+    +     '<div class="dc" style="color:#ffd76a;font-size:10.5px">最深纪录 '
+    +       _best + '/' + EXP_LEN + ' 段' + (_best >= EXP_LEN ? ' · 已打穿' : '') + '</div>'
+    +   '</div>'
+    +   '<div class="go" style="color:#ffd76a;border-color:rgba(255,215,106,.55)">出 征</div>'
+    + '</div>';
   for(var i=0;i<CAM_LEVELS.length;i++){
     var lv = CAM_LEVELS[i], best = save[lv.id] || '';
     /* 这一关手里有什么牌，在选关页就先告诉玩家 —— 牌不同=打法不同，这是他挑关的依据 */
@@ -9016,19 +9035,194 @@ function campaignExit(){
   var _bb = document.getElementById('bossBar'); if(_bb) _bb.classList.add('hide');
   var _tb = document.getElementById('tacBar');
   if(_tb){ _tb.classList.add('hide'); _tb.innerHTML = ''; }
+  if(CAM_EXP) CAM_EXP.on = 0;
   CAM = null; CAM_RUN = null; mode = 'menu'; running = false;
   show('menu');
 }
 
 /* ---- 开一关 ---- */
+/* =========================================================
+   远 征 —— 让「闯关」值得打第二遍的那一层
+   ---------------------------------------------------------
+   前面六版做的是"一条固定的线"：六关打穿就结束了，所以玩过一遍就没了动力，
+   而且每关的挑战永远是同一个样子。
+
+   远征把这条线换成每局都不一样：
+     · 路线随机 —— 从五张非 Boss 图里随机抽四张排成一条线，最后固定打「铁壁」
+     · 每段挂一个随机条件（加固 / 急令 / 弹药库 / 补给空投 / 铁血）——
+       同一张图、同一个目标，条件不同就是另一场仗
+     · 一条命 —— 死了整趟远征结束，不是从检查点重来；血跨段继承，只每段回 1 点
+     · 比的不是"通没通关"，是"这趟走到第几段"
+
+   "刺激"来自一条命，"想再打一遍"来自每局开头都不一样。
+   ========================================================= */
+var CAM_EXP = { on:0, order:[], mods:[], seg:0, best:0, hp:3, pool:0, kills:0 };
+var EXP_SAVE_KEY = 'tank_expedition_v1';
+var EXP_LEN = 5;                          /* 一趟五段，最后一段是 Boss */
+
+/* 每段的条件：只动数值，不动地图 —— 换地图会撞墙，换数值不会 */
+var EXP_MODS = [
+  { k:'armor', nm:'加 固',     sub:'这一段敌人 2 血',        col:'#9a6ad0', tip:'敌 2 血',
+    f:function(lv){ lv.hpRule = { foe:2 }; } },
+  { k:'hurry', nm:'急 令',     sub:'限时 70 秒，超时即失败',  col:'#ffd76a', tip:'限时 70 秒',
+    f:function(lv){ lv.timeLimit = 70; } },
+  { k:'boom',  nm:'弹 药 库',  sub:'场上多 3 个油桶',        col:'#ff9a5a', tip:'油桶更多',
+    f:function(lv){ var b = lv.barrels || [], n = b.length, i, add = [];
+                    for(i=0;i<3;i++){ var s = b[i % Math.max(1,n)] || [10.5,10.5];
+                      add.push([Math.min(19, s[0]+0.7), Math.min(19, s[1]+0.6)]); }
+                    lv.barrels = b.concat(add); } },
+  { k:'gift',  nm:'补 给 空 投', sub:'这一段每种牌多 2 张',   col:'#7fe0a0', tip:'战术牌 +2',
+    f:function(lv){ var t = lv.tac || {}, k; for(k in t) if(t.hasOwnProperty(k)) t[k] = (t[k]|0) + 2; } },
+  { k:'razor', nm:'铁 血',     sub:'这一段你只有 1 条命',      col:'#ff6a4a', tip:'你只有 1 血',
+    f:function(lv){ lv.heroHp = 1; } },
+  { k:'reinf', nm:'敌 军 增 援', sub:'每 20 秒有 2 台从附近压上来', col:'#ff9a9a', tip:'每 20 秒来 2 台',
+    f:function(lv){ lv.reinf = 20; } },
+  { k:'none',  nm:'常 规',     sub:'这一段没有额外条件',      col:'#8fb4cf', tip:'',
+    f:function(){} }
+];
+
+function expSaveGet(){
+  try{ var v = parseInt(localStorage.getItem(EXP_SAVE_KEY) || '0', 10); return isNaN(v) ? 0 : v; }
+  catch(e){ return 0; }
+}
+function expSaveSet(v){ try{ localStorage.setItem(EXP_SAVE_KEY, String(v)); }catch(e){} }
+
+/* 开一趟远征 */
+function campExpStart(){
+  var pool = [0, 1, 3, 4, 5];            /* 五张非 Boss 图（1-3 要塞留给最后一战） */
+  var order = [], i, m;
+  for(i=0;i<EXP_LEN-1;i++){
+    /* 第 1 段当热身，只用推进类地图（边卡/回廊/双塔），不拿守点/撤离开局 */
+    var bag = pool;
+    if(i === 0){ bag = pool.filter(function(p){ return p !== 3 && p !== 4; }); }
+    var j = (Math.random() * bag.length) | 0;
+    var pick = bag[j];
+    order.push(pick);
+    pool.splice(pool.indexOf(pick), 1);
+  }
+  order.push(2);                          /* 第 5 段固定：要塞 · 铁壁 */
+  var mods = [];
+  for(i=0;i<order.length;i++){
+    /* 最后一段必定给"补给空投"，否则 3 血打 12 血的铁壁太硬 */
+    if(i === order.length - 1) m = EXP_MODS[3];
+    else {
+      /* 只在"有代价"的几种里抽（不含 none / 不含补给），且不跟上一段重复、首段不抽铁血 */
+      var bag = [], bi;
+      for(bi=0;bi<EXP_MODS.length;bi++){
+        var cand = EXP_MODS[bi];
+        if(cand.k === 'none' || cand.k === 'gift') continue;
+        if(i === 0 && cand.k === 'razor') continue;
+        if(i > 0 && mods[i-1] && cand.k === mods[i-1].k) continue;
+        bag.push(cand);
+      }
+      m = bag[(Math.random() * bag.length) | 0] || EXP_MODS[0];
+    }
+    mods.push(m);
+  }
+  CAM_EXP = { on:1, order:order, mods:mods, seg:0, best:expSaveGet(), hp:3, pool:48, kills:0,
+              t0:(new Date()).getTime(), rfT:0 };
+  CAM_RUN = null;
+  campExpGo();
+}
+
+/* 生成并开这一段的关卡（复制模板 + 套条件，绝不改 CAM_LEVELS 本体） */
+function campExpGo(){
+  if(!CAM_EXP.on) return;
+  var seg = CAM_EXP.seg | 0;
+  if(seg >= CAM_EXP.order.length){ campExpDone(); return; }
+  var base = CAM_LEVELS[CAM_EXP.order[seg]] || CAM_LEVELS[0];
+  var mod = CAM_EXP.mods[seg] || EXP_MODS[EXP_MODS.length - 1];
+  /* 深拷贝到能改的层级：tac / barrels / hpRule / 都不共享引用 */
+  var lv = {};
+  for(var k in base) if(base.hasOwnProperty(k)) lv[k] = base[k];
+  lv.tac = {}; for(var tk in (base.tac || {})) if(base.tac.hasOwnProperty(tk)) lv.tac[tk] = base.tac[tk] | 0;
+  lv.barrels = (base.barrels || []).map(function(b){ return [b[0], b[1]]; });
+  lv.hpRule = base.hpRule ? { foe:base.hpRule.foe } : { foe:1 };
+  lv.supply = base.supply || [];
+  lv.posts = base.posts || [];
+  lv.cores = base.cores || [];
+  lv.gates = base.gates || [];
+  lv.boss = base.boss;
+  lv.escape = base.escape;
+  lv.hold = base.hold;
+  lv.heroHp = base.heroHp || 3;
+  lv.timeLimit = 0;
+  mod.f(lv);
+  lv.expSeg = seg;
+  lv.expMod = mod;
+
+  campaignStartLv(lv, true, -1);
+  /* 一条命 + 跨段继承：血和备弹接着上一段，每段开始补 1 点血 */
+  if(CAM){
+    CAM.ck = { hp: Math.max(1, Math.min(lv.heroHp, CAM_EXP.hp)), pool: CAM_EXP.pool };
+    var h = campHero();
+    if(h){
+      h.hp = Math.max(1, Math.min(hpMaxOf(h), CAM_EXP.hp));
+      h.pool = CAM_EXP.pool;
+    }
+    CAM.kills = CAM_EXP.kills;
+    if(h) h.kills = CAM_EXP.kills;
+  }
+  campTip('远 征 ' + (seg + 1) + '/' + CAM_EXP.order.length + ' · ' + lv.id + ' ' + lv.name
+          + ' · ' + mod.nm + (mod.tip ? ' · ' + mod.tip : ''), mod.col || '#8fd9ff');
+}
+
+/* 通过一段 */
+function campExpSegWin(){
+  var hero = campHero();
+  CAM_EXP.kills = hero ? (hero.kills | 0) : (CAM_EXP.kills | 0);
+  CAM_EXP.pool = hero ? (hero.pool | 0) : 0;
+  /* 每段开始补 1 点血。上限按"整趟 3 点"算，不按本段上限 ——
+     否则打完一个铁血(1 血)段，血会被永久压在 1 点，后面越来越打不动。 */
+  CAM_EXP.hp = Math.min(3, (hero ? (hero.hp | 0) : 1) + 1);
+  CAM_EXP.seg = (CAM_EXP.seg | 0) + 1;
+  if(CAM_EXP.seg >= CAM_EXP.order.length){ campExpDone(); return; }
+  /* 段间给一次三选一，然后直接进下一段（不弹整页结算，节奏不断） */
+  CAM.picking = true; CAM_EXP.advance = 1;
+  running = false;
+  setTimeout(function(){ if(CAM && CAM.picking) campShowPick(); }, 520);
+}
+
+/* 一趟走完（或者死在半路） */
+function campExpDone(){
+  var reached = (CAM_EXP.seg | 0);
+  var finished = reached >= CAM_EXP.order.length;
+  if(reached > CAM_EXP.best){ CAM_EXP.best = reached; expSaveSet(reached); }
+  G.over = true; running = false;
+  var hero = campHero();
+  if(hero) CAM_EXP.kills = hero.kills | 0;
+  var tt = $('campResTitle');
+  tt.textContent = finished ? '远 征 归 来' : '远 征 终 止';
+  tt.style.color = finished ? '#7fe0a0' : '#ff8b7a';
+  tt.style.webkitTextFillColor = finished ? '#7fe0a0' : '#ff8b7a';
+  /* 整趟用时：第二维度成绩（纪录段数之外，还有一个可以刷的东西） */
+  var _el = Math.max(0, ((new Date()).getTime() - (CAM_EXP.t0 || (new Date()).getTime())) / 1000);
+  var _mm = Math.floor(_el / 60), _ss = Math.floor(_el % 60);
+  var _timeTxt = _mm + '分' + (_ss < 10 ? '0' : '') + _ss + '秒';
+  $('campResSub').innerHTML = finished
+    ? ('五段全部打穿 · 用时 <b style="color:#ffd76a">' + _timeTxt + '</b> · 击倒 <b style="color:#ffd76a">' + CAM_EXP.kills + '</b> 辆<br>'
+       + '最深纪录 ' + CAM_EXP.best + '/' + CAM_EXP.order.length + ' 段')
+    : ('倒在第 ' + (reached + 1) + ' 段 · 这一趟走到 <b style="color:#ffd76a">' + reached + '/' + CAM_EXP.order.length + '</b> 段<br>'
+       + '击倒 ' + CAM_EXP.kills + ' 辆 · 撑了 ' + _timeTxt + ' · 最深纪录 ' + CAM_EXP.best + ' 段');
+  $('campResRank').innerHTML = '';
+  if($('campResNext')) $('campResNext').style.display = 'none';
+  $('campResAgain').textContent = '再 来 一 趟';
+  CAM.expOver = 1;
+  CAM_EXP.on = 0;
+  setTimeout(function(){ if(CAM) { hideRoundTip(); show('campRes'); finished ? sfxWin() : sfxLose(); } }, 620);
+}
+
 function campaignStart(idx, keepRun){
-  idx = idx | 0;
-  var lv = CAM_LEVELS[idx] || CAM_LEVELS[0];
+  campaignStartLv(CAM_LEVELS[idx | 0] || CAM_LEVELS[0], keepRun, idx | 0);
+}
+
+/* 开一关（远征也走这里，idx 传 -1） */
+function campaignStartLv(lv, keepRun, idx){
   /* keepRun = 从上一关接着打（不是重开） */
   if(!keepRun || !CAM_RUN) CAM_RUN = { up:{ dmgN:0, spdMul:1, heal:0, shield:0 }, kills:0, deaths:0, tAll:0, lvIdx:0 };
-  CAM_RUN.lvIdx = idx;
+  CAM_RUN.lvIdx = idx | 0;
   CAM = {
-    lvIdx: idx, level: lv, map: lv.map,
+    lvIdx: idx | 0, level: lv, map: lv.map,
     pool: lv.pool || 45,
     gatesN: (lv.gates || []).length,
     ckGate: 0, ck: null,             /* 检查点：过了几道门、当时的血和备弹 */
@@ -9791,6 +9985,12 @@ function campApplyPick(k){
   hide('wavePick');
   CAM.picking = false;
   if(CAM.bossPending){ CAM.bossPending = 0; campSpawnBoss(); }
+  /* 远征：选完这张卡直接进下一段，不弹整页结算 */
+  if(CAM_EXP && CAM_EXP.on && CAM_EXP.advance){
+    CAM_EXP.advance = 0;
+    campExpGo();
+    return;
+  }
   running = true;
   sfxTap();
 }
@@ -9884,6 +10084,12 @@ function campTick(dt){
   tacTick(dt);
   if(!hero || !hero.alive) return;
 
+  /* 「敌军增援」：这一段每 N 秒有 2 台从附近压上来 —— 逼你不断换位置、别磨 */
+  if(lv.reinf){
+    CAM.rfT = (CAM.rfT || 0) - dt;
+    if(CAM.rfT <= 0){ CAM.rfT = lv.reinf; campSpawnChaser(); }
+  }
+
   if(lv.kind === 'hold' && !CAM.holdDone){
     if(!CAM.holdT) CAM.holdT = lv.hold.sec;
     CAM.holdT -= dt;
@@ -9939,6 +10145,8 @@ function campTick(dt){
 function campHoldLost(){
   if(!G || !CAM || CAM.dead) return;
   G.over = true; running = false; CAM.dead = true;
+  /* 远征里守点失败 = 整趟结束，不是"重试这一段" */
+  if(CAM_EXP && CAM_EXP.on){ campExpDone(); return; }
   var hero = campHero();
   CAM.kills = hero ? (hero.kills | 0) : CAM.kills;
   CAM.deaths = (CAM.deaths | 0) + 1;
@@ -9955,6 +10163,12 @@ function campHoldLost(){
 /* ---- 结算 ---- */
 function campWin(){
   if(!G || !CAM) return;
+  /* 远征：过一段不等于"通关"，只算往前推了一段，接着三选一进下一段 */
+  if(CAM_EXP && CAM_EXP.on){
+    G.over = true; running = false;
+    campExpSegWin();
+    return;
+  }
   G.over = true; running = false;
   var hero = campHero();
   CAM.kills = hero ? (hero.kills | 0) : CAM.kills;
@@ -9997,6 +10211,8 @@ function campWin(){
 function campTimeout(){
   if(!G || !CAM || CAM.dead) return;
   G.over = true; running = false;
+  /* 远征里超时也是终止（"急令"这个条件才有意义） */
+  if(CAM_EXP && CAM_EXP.on){ CAM.dead = true; campExpDone(); return; }
   var hero = campHero();
   CAM.kills = hero ? (hero.kills | 0) : CAM.kills;
   var tt = $('campResTitle');
@@ -10012,6 +10228,12 @@ function campTimeout(){
 
 function campFail(){
   if(!G || !CAM) return;
+  /* 远征一条命：死一次这趟就结束，没有检查点可以回 */
+  if(CAM_EXP && CAM_EXP.on){
+    G.over = true; running = false; CAM.dead = true;
+    campExpDone();
+    return;
+  }
   G.over = true; running = false;
   CAM.dead = true;
   var hero = campHero();
@@ -10054,6 +10276,7 @@ if($('btnCampaign')) $('btnCampaign').addEventListener('click', function(){ camp
 if($('campBack')) $('campBack').addEventListener('click', function(){ sfxTap(); campaignExit(); });
 if($('campLvList')) $('campLvList').addEventListener('click', function(e){
   var el = e.target.closest('.campLv'); if(!el) return;
+  if(el.getAttribute('data-exp')){ campExpStart(); return; }
   campaignStart(parseInt(el.getAttribute('data-i'), 10) || 0);
 });
 if($('pickRow')) $('pickRow').addEventListener('click', function(e){
@@ -10070,6 +10293,7 @@ if($('campResNext')) $('campResNext').addEventListener('click', function(){
 });
 if($('campResAgain')) $('campResAgain').addEventListener('click', function(){
   if(!CAM) return;
+  if(CAM.expOver){ campExpStart(); return; }     /* 远征结束 → 换一条新路线重开 */
   if(CAM.dead) campRetryWave();
   else campaignStart(CAM.lvIdx);
 });
@@ -11392,6 +11616,9 @@ window.__tank = {
   /* 战役调试出口：自动化测试直接打牌、读关卡运行时（对玩家不可见） */
   tacUse: function(k){ tacUse(k); },
   get campaign(){ return CAM; },
+  get expedition(){ return CAM_EXP; },
+  expStart: function(){ campExpStart(); },
+  campExit: function(){ campaignExit(); },
   campStart: function(i, keep){ campaignStart(i | 0, !!keep); },
   tacN: function(k){ return (CAM && CAM.tac && CAM.tac[k]) ? CAM.tac[k].n : -1; },
   kill: function(id){
