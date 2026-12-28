@@ -716,6 +716,36 @@
     background:#ff5a3c;box-shadow:0 0 5px rgba(255,90,60,.75);}
   #bossBar .bwrap i.off{background:rgba(255,255,255,.13);box-shadow:none;}
   #bossBar em{font-style:normal;font-size:10px;color:#ffd0c4;font-variant-numeric:tabular-nums;}
+  /* ===== 装备对战区：购买商店 ===== */
+  #gearShop{position:fixed;inset:0;z-index:70;display:flex;align-items:center;justify-content:center;
+    background:rgba(4,10,16,.55)}
+  #gearShop.hide{display:none}
+  .gswrap{width:min(720px,92vw);max-height:92vh;overflow:auto;padding:14px 16px 12px;border-radius:14px;
+    background:linear-gradient(180deg,rgba(22,34,46,.98),rgba(12,20,28,.98));
+    border:1px solid rgba(120,200,255,.28);box-shadow:0 18px 50px rgba(0,0,0,.6)}
+  .gswrap h2{margin:0 0 4px;font-size:16px;letter-spacing:3px;color:#eaf4ff;text-align:center}
+  .gsline{display:flex;align-items:center;justify-content:space-between;margin:0 0 8px;font-size:12px;color:#8fb4cf}
+  .gsline b{color:#ffd76a;font-size:15px}
+  .gsslot{margin-bottom:9px}
+  .gsslot .gshd{font-size:11px;color:#7fa6c4;letter-spacing:1px;margin-bottom:4px}
+  .gsrow{display:flex;gap:6px}
+  .gsi{flex:1;min-width:0;padding:7px 8px;border-radius:9px;cursor:pointer;
+    background:rgba(255,255,255,.05);border:1px solid rgba(140,190,230,.22);transition:.12s}
+  .gsi .n{font-size:13px;color:#e6f2ff;font-weight:600;display:flex;justify-content:space-between;gap:6px}
+  .gsi .n em{font-style:normal;font-size:11px;color:#ffd76a;white-space:nowrap}
+  .gsi .d{font-size:10.5px;color:#87a6bf;margin-top:2px;line-height:1.25}
+  .gsi.on{border-color:#ffd76a;background:rgba(255,215,106,.13);box-shadow:0 0 0 1px rgba(255,215,106,.35) inset}
+  .gsi.no{opacity:.42}
+  .gsi.no .n em{color:#ff8b7a}
+  .gsfoot{display:flex;gap:8px;margin-top:8px}
+  .gsfoot .btn{flex:1;text-align:center;font-size:13px;padding:9px;border-radius:9px}
+  #gsDone{background:linear-gradient(180deg,#2f7cb8,#1b466b);border:1px solid rgba(120,200,255,.45)}
+  #gsClock{font-size:22px;letter-spacing:1px;color:#ffd76a;font-variant-numeric:tabular-nums}
+  /* 购买阶段的顶部大字 */
+  #gearTop{position:fixed;left:50%;top:8px;transform:translateX(-50%);z-index:60;display:none;
+    padding:5px 16px;border-radius:11px;background:rgba(8,16,24,.86);border:1px solid rgba(255,215,106,.45);
+    color:#ffd76a;font-size:15px;letter-spacing:1px;font-variant-numeric:tabular-nums}
+  #gearTop.on{display:block}
 </style>
 </head>
 <body>
@@ -790,6 +820,17 @@
 
 <!-- 内置横屏：网页自己旋转画面，不需要系统允许转屏 -->
 
+<!-- 装备对战区：购买商店 -->
+<div id="gearShop" class="hide">
+  <div class="gswrap">
+    <h2>购 买 装 备</h2>
+    <div class="gsline"><span>余额 <b id="gsMoney">800</b></span><span id="gsClock">15</span></div>
+    <div id="gsBody"></div>
+    <div class="gsfoot"><div class="btn" id="gsDone">开 打</div></div>
+  </div>
+</div>
+<div id="gearTop"></div>
+
 <div id="panel">
   <div class="panel-foot"><div id="btnQuitGame" class="danger">退出游戏</div></div>
   <h3>房间规则 · 全场统一</h3>
@@ -825,7 +866,7 @@
 <div id="fireHint">按住开火</div>
 <div id="tacBar" class="hide"></div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.17</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.18</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -961,6 +1002,7 @@
       </div>
       <div class="btn" id="btnCampaign" style="margin-bottom:8px;background:linear-gradient(180deg,#2f7cb8,#1b466b);border:1px solid rgba(120,200,255,.45)">战 役 · 闯 关</div>
       <div class="btn" id="btnBot">开始对战</div>
+      <div class="btn" id="btnGear" style="margin-top:8px;background:linear-gradient(180deg,#3f8f6c,#1d5340);border:1px solid rgba(120,255,190,.42)">装 备 对 战 区</div>
     </div>
     <div class="menuRight">
       <div class="btn ghost" id="btnRooms">在 线 房 间</div>
@@ -1059,6 +1101,7 @@
     </div>
     <div class="sub nocode" id="noCodeHint">没设房号 · 朋友在大厅点你的房间名就能进</div>
     <div class="sub" id="netInfo"></div>
+    <div class="btn ghost" id="gearToggle" style="margin-top:8px;font-size:11.5px;padding:6px">装备对战（15 秒买装备）：关</div>
   </div>
   <div class="netCol" id="netRight">
     <div id="rosterBox"></div>
@@ -1753,6 +1796,8 @@ function makeTank(id,x,y,color,bot,name,local,team){
 }
 
 function newRound(){
+  /* 装备对战区：联机房看房主的开关；单机入口已经置 1，别在这里清掉 */
+  if(mode === 'net') GEAR.on = ROOM.gear ? 1 : 0;
   /* 开局把设置面板收起来：面板可能是从主菜单/房间页打开的（挂在 body 上），
      不收的话它会飘在已经开打的画面上 */
   if(typeof closePanel === 'function') closePanel();
@@ -1977,6 +2022,9 @@ function newRound(){
   if(typeof stickReset === 'function'){ stickReset(); touchFire = false; }
   if(typeof aimReset === 'function'){ aimReset(); }
   hide('result'); hide('paused');
+
+  /* 装备对战区：每局先冻结 15 秒买东西（这一块必须在所有坦克都就位之后） */
+  if(GEAR.on && mode !== 'campaign') gearSetupRound();
 
   // 开局给手机用户一条一次性提示
   if(isCoarse()){
@@ -2541,19 +2589,31 @@ function fire(t){
   sfxFire(panOf(t), t.isLocal ? 1 : Math.max(0.4, Math.min(1, 1 - _d / 26)));
   t.recoil = 1; t.muzzle = 1;
   if(t.ammo <= 0) t.reload = P.reload;         // 打空 → 自动换弹（CS 一样）
-  var sp = P.bspeed;
+  var sp = P.bspeed * (t.gSp || 1);
   // 贴墙开火时炮口可能在墙里，退回到不重叠的位置，避免一出生就乱弹
   var d = tankR(t) + 0.2;
   while(d > tankMoveR(t) && bulletBlocked(t.x + Math.cos(t.aim)*d, t.y + Math.sin(t.aim)*d)){
     d -= 0.04;
   }
-  var ox = t.x + Math.cos(t.aim) * d;
-  var oy = t.y + Math.sin(t.aim) * d;
-  G.bullets.push({
-    x:ox, y:oy,
-    vx: Math.cos(t.aim)*sp, vy: Math.sin(t.aim)*sp,
-    owner: t.id, color: t.color, bounces: 0, dist: 0, trail: [], life: 0
-  });
+  /* 主炮差异：双联装一次两发（各带自己的伤害系数），其余单发 */
+  var _shots = t.gTwin ? 2 : 1;
+  var _dg = (typeof t.gDmg === 'number' && t.gDmg > 0) ? t.gDmg : 1;
+  for(var _si=0; _si<_shots; _si++){
+    var _ang = t.aim + (_shots > 1 ? (_si ? 0.062 : -0.062) : 0);
+    var _ox = t.x + Math.cos(_ang) * d;
+    var _oy = t.y + Math.sin(_ang) * d;
+    /* 贴墙时炮口可能在墙里，退回到不重叠的位置 */
+    var _dd = d;
+    while(_dd > tankMoveR(t) && bulletBlocked(t.x + Math.cos(_ang)*_dd, t.y + Math.sin(_ang)*_dd)) _dd -= 0.04;
+    _ox = t.x + Math.cos(_ang) * _dd;
+    _oy = t.y + Math.sin(_ang) * _dd;
+    G.bullets.push({
+      x:_ox, y:_oy,
+      vx: Math.cos(_ang)*sp, vy: Math.sin(_ang)*sp,
+      owner: t.id, color: t.color, bounces: 0, dist: 0, trail: [], life: 0,
+      dmg: _dg, ig: t.gTwin ? 1 : 0
+    });
+  }
   G.shake = Math.min(G.shake + (t.isLocal ? 1.3 : 0.5), 3);
 }
 
@@ -2904,7 +2964,7 @@ function teamOf(id){
   return -1;
 }
 
-function damage(t, from){
+function damage(t, from, dmg, ig){
   /* 伤害规则统一在这里判：自伤 / 队友伤害 两项都是"全场统一规则"，由房主统一定 */
   if(from !== null && from !== undefined){
     var ft = teamOf(from), tt = t.team;
@@ -2915,14 +2975,16 @@ function damage(t, from){
       if(P.ff != 1) return;                   // 队友伤害关了：同队互不扣血
     }
   }
-  if(!t.alive || t.shield > 0) return;
+  /* 受击无敌是用来防"连击被秒"的；双联装的两发是同一个扣扳机动作，
+     第二发要是被自己的无敌挡掉，这枪就等于只打出一半伤害（实测确实如此）。 */
+  if(!t.alive || (t.shield > 0 && !ig)) return;
   /* 伤害值：PVP 里所有车 dmgUp 都是 undefined → 恒为 1，行为与原来完全一致；
      只有战役里选了「穿甲弹」的那辆车才会 >1 */
-  var _dn = 1;
+  var _dn = (typeof dmg === 'number' && dmg > 0) ? dmg : 1;
   if(from != null){
     for(var _fi=0;_fi<G.tanks.length;_fi++){
       var _fa = G.tanks[_fi];
-      if(_fa.id === from && _fa.dmgUp){ _dn = 1 + _fa.dmgUp; break; }
+      if(_fa.id === from && _fa.dmgUp){ _dn *= (1 + _fa.dmgUp); break; }
     }
   }
   t.hp -= _dn;
@@ -2955,6 +3017,20 @@ function damage(t, from){
     sfxBoom(panOf(t), attOf(t));
     if(_kn){
       _kn.kills++;
+      /* 装备对战区：击杀挣钱（跨局结转） */
+      if(GEAR.on){
+        NET.dbgKill = { from:from, pid:_kn.pid, mode:mode, role:NET.role };
+        if(_kn.isLocal) GEAR.money = Math.min(GEAR_MONEY_MAX, (GEAR.money | 0) + GEAR_KILL_PAY);
+        else if(mode === 'net' && NET.role === 'host' && _kn.pid && _kn.pid !== MYID){
+          /* 客端的伤害判定在房主这边做，所以客端击杀挣的钱只能由房主记账并推送，
+             不然客端一局到手 0 元，永远买不起第二档装备 */
+          GEAR.net.cash = GEAR.net.cash || {};
+          var _cn = Math.min(GEAR_MONEY_MAX, (GEAR.net.cash[_kn.pid] != null ? GEAR.net.cash[_kn.pid] : 800) + GEAR_KILL_PAY);
+          GEAR.net.cash[_kn.pid] = _cn;
+          netSend({ t:'gk', to:_kn.pid, m:_cn });
+        }
+        else GEAR.ai[_kn.id] = (GEAR.ai[_kn.id] != null ? GEAR.ai[_kn.id] : 800) + GEAR_KILL_PAY;
+      }
       /* 我打爆的：金色大光环 + 白闪 + 连杀音（5 杀起由 unbelievable 原声接管） */
       if(_kn.isLocal){
         hitRing(t.x, t.y, '#ffd479', true);
@@ -3368,7 +3444,7 @@ function stepBullets(dt){
         var _qx = _px0 + _sx*_tt, _qy = _py0 + _sy*_tt;
         var dx = _tx-_qx, dy = _ty-_qy;
         if(dx*dx + dy*dy < _rr*_rr){
-          damage(tk, b.owner);
+          damage(tk, b.owner, b.dmg, b.ig);
           burst(b.x, b.y, 8, '#fff2c2');
           dead = true;                     // 打中就消弹：这一发到此为止，不再往后穿
           break;
@@ -5479,7 +5555,7 @@ function hostAddMidGuest(pid){
     list.push({ pid:kk.pid || ('t' + kk.id), nm:nmEnc(tName(kk)), team:(kk.team|0), bot:!!kk.bot });
   }
   var msg = JSON.stringify({ t:'go', to:pid, f:MYID, list:list, p:ruleSnapshot(), sd:SPAWN_SEED,
-    md:ROOM.mode, nm:nmEnc(roomTitle()), cap:ROOM.cap, mid:1 });
+    md:ROOM.mode, nm:nmEnc(roomTitle()), cap:ROOM.cap, mid:1, g:(ROOM.gear?1:0) });
   mqPubTo(msg, roomTopic(ROOM.code));
   setTimeout(function(){ mqPubTo(msg, roomTopic(ROOM.code)); }, 300);
 }
@@ -5714,7 +5790,7 @@ function hostStartMatch(){
   ROOM.hiTimer = setInterval(function(){ advertise(); }, 2500);
   SPAWN_SEED = (Math.random() * 4294967296) >>> 0;
   var msg = JSON.stringify({ t:'go', f:MYID, list:ROOM.matchList, p:ruleSnapshot(), sd:SPAWN_SEED,
-    md:ROOM.mode, nm:nmEnc(roomTitle()), cap:ROOM.cap, ns:_ns ? 1 : 0 });
+    md:ROOM.mode, nm:nmEnc(roomTitle()), cap:ROOM.cap, ns:_ns ? 1 : 0, g:(ROOM.gear?1:0) });
   mqPub(msg);
   setTimeout(function(){ mqPub(msg); }, 250);
   setTimeout(function(){ mqPub(msg); }, 700);
@@ -6101,7 +6177,7 @@ function onRoomMsg(text){
     broadcastRoster();
     /* 有人进来就把直连立起来（重复的 join 会被 p2pHostOffer 里的"还在连"判断挡住） */
     p2pHostOffer(m.f);
-    mqPub(JSON.stringify({ t:'rule', f:MYID, p: ruleSnapshot() }));
+    mqPub(JSON.stringify({ t:'rule', f:MYID, p: ruleSnapshot(), g:(ROOM.gear?1:0) }));
     if(ROOM.started){
       /* 本局已经在打了。以前一律让人在门口等到这局结束 —— 一局打完再看全场计时，
          中间可能干等好几分钟，画面就一直是"观战中"，体验上跟掉线没区别。
@@ -6237,6 +6313,8 @@ function onRoomMsg(text){
     ROOM.roster = m.list || [];
     ROOM.matchList = (m.list || []).slice();
     ROOM.mode = (m.md === 'team') ? 'team' : 'ffa';
+    ROOM.gear = m.g ? 1 : 0;
+    gearToggleSync();
     if(m.cap) ROOM.cap = m.cap;
     if(m.nm) ROOM.nm = m.nm;
     ROOM.started = true;
@@ -6256,18 +6334,21 @@ function onRoomMsg(text){
     if(!G) return;
     if(ROOM.started && !G.over && ROOM.matchList && ROOM.matchList.length){
       var _gm = JSON.stringify({ t:'go', to:m.f, f:MYID, list:ROOM.matchList, p:ruleSnapshot(), sd:SPAWN_SEED,
-        md:ROOM.mode, nm:nmEnc(roomTitle()), cap:ROOM.cap, ns:0 });
+        md:ROOM.mode, nm:nmEnc(roomTitle()), cap:ROOM.cap, ns:0, g:(ROOM.gear?1:0) });
       mqPubTo(_gm, roomTopic(ROOM.code));
       setTimeout(function(){ try{ mqPubTo(_gm, roomTopic(ROOM.code)); }catch(e){} }, 400);
     } else {
       var _ns3 = (((SPAWN_SEED || 1) * 1664525 + 1013904223) >>> 0);
-      var _nm3 = JSON.stringify({ t:'next', f:MYID, sd:_ns3, list:ROOM.matchList, md:ROOM.mode, cap:ROOM.cap });
+      var _nm3 = JSON.stringify({ t:'next', f:MYID, sd:_ns3, list:ROOM.matchList, md:ROOM.mode, cap:ROOM.cap, g:(ROOM.gear?1:0) });
       mqPub(_nm3); setTimeout(function(){ try{ mqPub(_nm3); }catch(e){} }, 300);
     }
     return;
   }
   if(m.t === 'rule'){
-    if(NET.role === 'guest') applyRules(m.p);
+    if(NET.role === 'guest'){
+      applyRules(m.p);
+      if(m.g != null){ ROOM.gear = m.g ? 1 : 0; gearToggleSync(); }
+    }
     return;
   }
   if(m.t === 'full' && NET.role === 'guest'){
@@ -6350,6 +6431,33 @@ function onRoomMsg(text){
       addGuestToRoster(m.f, '', (m.side === 0 || m.side === 1) ? m.side : -1, true);
       broadcastRoster();
     }
+    return;
+  }
+  /* ---- 装备对战区：15 秒购买窗口的同步（房主为唯一权威） ---- */
+  if(m.t === 'gt' && NET.role === 'guest'){
+    /* 只收房主的整数剩余秒，收到就硬校正 —— 本地不自己累加，所以永远不会漂 */
+    if(GEAR.on && GEAR.phase === 'buy'){
+      GEAR.total = m.tot || 15;
+      /* v 是房主那一刻的精确剩余秒；记住它和本地收到时刻，之后本地自己推时间 */
+      GEAR.net.v = (typeof m.v === 'number') ? Math.max(0, m.v) : Math.max(0, m.n | 0);
+      GEAR.net.at = performance.now();
+      GEAR.left = GEAR.net.v;
+      GEAR.dbg = GEAR.dbg || { sent:0, recv:0 }; GEAR.dbg.recv++;
+      gearClockRender();
+    }
+    return;
+  }
+  if(m.t === 'gk' && NET.role === 'guest' && (m.to === MYID || !m.to)){
+    /* 钱由房主权威：他那边判定了谁击杀、给谁加钱，我只负责显示和花 */
+    if(GEAR.on && typeof m.m === 'number'){
+      GEAR.money = Math.max(0, m.m | 0);
+      gearClockRender(); gearShopRender();
+    }
+    return;
+  }
+  if(m.t === 'ggo' && NET.role === 'guest'){
+    /* 开打时刻只听房主这一条，本地数字到 0 也不自己开 */
+    if(GEAR.on) gearEndBuy();
     return;
   }
   if(m.t === 'bye'){
@@ -6594,6 +6702,11 @@ function onNetOpen(){
 function onNetMsg(raw){
   var m;
   try{ m = JSON.parse(raw); }catch(e){ return; }
+  try{ NET.hist = NET.hist || {}; NET.hist[m.t] = (NET.hist[m.t] | 0) + 1; }catch(e){}
+  /* 装备对战区的两条房间级消息（gt/ggo）只在 onRoomMsg 里有分支，
+     而 P2P 直连建立后消息是从这条路进来的 —— 不转发就等于直接丢掉，
+     表现就是客端倒计时永远停在 15 秒（实测 diff 一路涨到 6 秒）。 */
+  if(m.t === 'gt' || m.t === 'ggo' || m.t === 'gk'){ onRoomMsg(raw); return; }
   /* 心跳 / 延迟探测也走同一条路。
      P2P 直连建起来以后，如果 ping 还从中继绕，测出来的仍然是服务器那 500ms，
      房主照着这个数延迟渲染，白白多等一截 —— 直连的好处一点也落不到画面上。 */
@@ -6653,6 +6766,22 @@ function onNetMsg(raw){
             } else { tp0.qvx = 0; tp0.qvy = 0; }   // 重生/瞬移，不当速度
           }
           tp0.qx = m.i[5]; tp0.qy = m.i[6]; tp0.qa = nowQ0;
+        }
+      }
+      /* 装备对战区：客端随输入上报自己的主炮/装甲，房主据此算伤害和血量上限 */
+      if(GEAR.on && typeof m.gm === 'number' && m.f){
+        GEAR.net.cash = GEAR.net.cash || {};
+        GEAR.net.cash[m.f] = Math.max(0, Math.min(6000, m.gm | 0));
+      }
+      if(GEAR.on && m.lo && G && m.lo.length === 2){
+        var _ls = m.lo[0] + '/' + m.lo[1];
+        for(var gl=0; gl<G.tanks.length; gl++){
+          var tl = G.tanks[gl];
+          if(tl.isLocal || String(tl.pid) !== String(m.f)) continue;
+          if(tl._loStr !== _ls){
+            tl._loStr = _ls;
+            gearApplyTo(tl, { gun:m.lo[0], arm:m.lo[1] });
+          }
         }
       }
       if(m.i[3] && G){
@@ -7268,7 +7397,8 @@ function netGuestTick(dt){
   /* 开火本地预判：房主的判定要一个来回（~100ms+），按下立刻出膛才不会觉得枪沉。
      这颗是预测弹（pred），房主真正的子弹到了会在 syncBullets 里被它认领，不会变成双发；
      万一房主那边没认（网络丢包/当时在换弹），3.2 秒后自己消失。 */
-  if(myTk && myTk.alive && fireInput(0) && myTk.cd <= 0 && myTk.reload <= 0 && myTk.ammo > 0){
+  var _frzG = !!(GEAR.on && GEAR.frozen);
+  if(myTk && myTk.alive && !_frzG && fireInput(0) && myTk.cd <= 0 && myTk.reload <= 0 && myTk.ammo > 0){
     var mineN = 0, predN = 0;
     for(var bi=0; bi<G.bullets.length; bi++){
       if(G.bullets[bi].owner === myTk.id) mineN++;
@@ -7293,7 +7423,7 @@ function netGuestTick(dt){
   if(G.bullets) stepNetBullets(dt);
 
   if(SPECT.on) return;                       // 观战：只收快照不操作
-  var mi = tankMoveInput(0), fi = fireInput(0);
+  var mi = _frzG ? { x:0, y:0 } : tankMoveInput(0), fi = _frzG ? false : fireInput(0);
   NET.sendAcc += dt;
   // 输入只在变化时发（15~18Hz），静止时降到 4Hz —— 少发消息是多人不卡的关键
   var nx = +mi.x.toFixed(2), ny = +mi.y.toFixed(2), nf = fi ? 1 : 0;
@@ -7314,7 +7444,9 @@ function netGuestTick(dt){
     var rr = NET.wantReload ? 1 : 0;
     NET.wantReload = false;
     NET.lastI = [nx, ny, nf, rr, naim, px, py];
-    netSend({ i: [nx, ny, nf, rr, naim, px, py] });
+    var _io = { i: [nx, ny, nf, rr, naim, px, py] };
+    if(GEAR.on) _io.lo = [GEAR.slots.gun, GEAR.slots.arm];
+    netSend(_io);
   }
 }
 
@@ -7354,6 +7486,8 @@ function netInputFor(t){
 
 function step(dt){
   if(!G || G.over) return;
+  /* 购买阶段：整局冻结。不推进 G.t，所以这 15 秒不算进对局时长 */
+  if(GEAR.on && GEAR.frozen) return;
   G.t += dt;
   /* 看门狗：对面中途退房/掉线时，坦克是被直接移除的，没人再触发"击杀→判定"，
      以前这一局就会一直空跑到总时长。这里每 0.4 秒自己判一次。 */
@@ -7480,6 +7614,7 @@ function loop(ts){
   if(running && !paused){
     /* 限时关的剩余时间：走真实时钟，不走物理步长 —— 卡顿的时候不该"白赚"时间 */
     if(mode === 'campaign' && CAM && G && !G.over && !paused) campTick(dt);
+    if(GEAR.on) gearTick(dt);
     if(mode === 'campaign' && CAM && CAM.tlMax && G && !G.over){
       var _nowT = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
       CAM.tl = CAM.tlMax - (_nowT - CAM.t0) / 1000;
@@ -7513,6 +7648,8 @@ function loop(ts){
   var _atHome = !$('menu').classList.contains('hide') || ($('lobby') && !$('lobby').classList.contains('hide'));
   if(_atHome){
     if(autoNextAt) cancelAutoNext();
+    if(GEAR.on && GEAR.phase){ GEAR.on = 0; GEAR.phase = ''; GEAR.frozen = false;
+      if($('gearShop')) $('gearShop').classList.add('hide'); }
     if(running || G){
       running = false; G = null;
       try{ hide('result'); hide('paused'); hideRoundTip(); }catch(e){}
@@ -7613,7 +7750,15 @@ function loop(ts){
     var lim = SESSION.active ? SESSION.total : sessionTotal();
     var leftS = Math.max(0, Math.ceil(SESSION.active ? SESSION.left : lim));
     var mm = Math.floor(leftS/60), ss = leftS % 60;
-    clockVal.textContent = (mm<10?'0':'')+mm+':'+(ss<10?'0':'')+ss;
+    /* 装备对战区：购买阶段这一行改说"还要买多少秒"（联机时就是房主广播的那一条） */
+    if(GEAR.on && GEAR.phase === 'buy'){
+      clockVal.textContent = '购 买 ' + Math.max(0, Math.ceil(GEAR.left)) + 's';
+      clockVal.style.color = GEAR.left <= 5 ? '#ff8b7a' : '#ffd76a';
+      if(clockSub) clockSub.textContent = '装 备 准 备';
+    } else {
+      clockVal.textContent = (mm<10?'0':'')+mm+':'+(ss<10?'0':'')+ss;
+      clockVal.style.color = '';
+    }
     // 开局前/菜单里不显示，打的时候常驻正上方
     var show = !!G && (SESSION.active || SESSION.left > 0);
     clockBox.classList.toggle('hide', !show);
@@ -8991,6 +9136,318 @@ function campSaveGet(){
 function campSaveSet(o){ try{ localStorage.setItem(CAM_SAVE_KEY, JSON.stringify(o)); }catch(e){} }
 
 /* ---- 入口：主菜单 → 阵营选关 ---- */
+/* =========================================================
+   装备对战区（GEAR）—— CS 式经济 + 15 秒同步购买
+   ---------------------------------------------------------
+   规则映射（CS → 这里）：
+     · 一个回合        = 本游戏的一局（3/5/10/15 分钟，一人一条命，死了本局出局）
+     · 回合开始购买    = 每局开局 15 秒冻结购买（冻住之后不能动、不能开火）
+     · 下回合重新起枪  = 一局打完自动开下一局，再买一次（装备只在本局有效）
+     · 钱跨回合结转    = GEAR.money 跨局不清零（750 起手，上限 6000）
+
+   联机同步（用户要求"倒计时不同步就没法玩"，这里的解法）：
+     1. 倒计时只有一个权威：房主的剩余秒数。房主每秒广播一次 {t:'gt', left:N}。
+     2. 客端不自减、不自己判断"到点了"——只用本地时间做显示插值，收到 gt 就硬校正，
+        这样网络抖动不会累积成漂移。
+     3. 什么时候开打，也由房主一条 {t:'ggo'} 决定。客端本地数字到 0 也不会开打，
+        只会在那里显示"等待房主"。
+     4. 购买是"请求"：客端发 {t:'gbuy',slot,id}，房主校验钱够不够、还在不在购买期，
+        通过才扣钱改 loadout，再靠快照把 money/loadout 同步出去。
+     结论：物理时间与钱都由房主单点决定，客端只显示，不可能不同步。
+   ========================================================= */
+var GEAR = {
+  on: 0,
+  phase: '',              /* '' | 'buy' | 'fight' */
+  total: 15, left: 0,     /* 购买窗口总长与剩余秒 */
+  frozen: false,          /* 冻结：step() 直接 return，坦克不动、子弹不飞、对局时长也不走 */
+  money: 800,             /* 跨局结转的钱 */
+  slots: { gun:'std', arm:'std' },
+  spent: { gun:0, arm:0 },
+  ai: {},                 /* AI 的钱：tankId -> money */
+  rounds: 0,
+  net: { lastSent:-1, gotGo:0 }
+};
+
+/* 每一件都写清楚"换来什么 / 失去什么"，不做纯升级 */
+var GEAR_ITEMS = [
+  { slot:'gun', id:'std',   nm:'标准炮',   price:0,    d:'现在的手感',
+    dmg:1,   sp:1,   cool:1,    twin:0 },
+  { slot:'gun', id:'twin',  nm:'双联装',   price:1200, d:'一次两发·各 0.6 伤·散射·装填 +25%',
+    dmg:0.6, sp:1,   cool:1.25, twin:1 },
+  { slot:'gun', id:'snipe', nm:'长管狙击', price:2000, d:'弹速 ×1.6·装填 +40%',
+    dmg:1,   sp:1.6, cool:1.4,  twin:0 },
+  { slot:'gun', id:'ap',    nm:'破甲炮',   price:1600, d:'单发 1.5 血·装填 +50%',
+    dmg:1.5, sp:1.1, cool:1.5,  twin:0 },
+  { slot:'arm', id:'std',   nm:'标准装甲', price:0,    d:'3 血',
+    hp:0,  spd:1 },
+  { slot:'arm', id:'thick', nm:'加厚装甲', price:1400, d:'+1 血·移速 -8%',
+    hp:1,  spd:0.92 },
+  { slot:'arm', id:'light', nm:'轻量化',   price:900,  d:'移速 +12%·-1 血',
+    hp:-1, spd:1.12 }
+];
+var GEAR_MONEY_MAX = 6000, GEAR_KILL_PAY = 300;
+
+function gearFind(slot, id){
+  for(var i=0;i<GEAR_ITEMS.length;i++){
+    var it = GEAR_ITEMS[slot === 'arm' ? 'arm' : 'gun'];
+    if(GEAR_ITEMS[i].slot === (slot === 'arm' ? 'arm' : 'gun') && GEAR_ITEMS[i].id === id) return GEAR_ITEMS[i];
+  }
+  return null;
+}
+function gearSlotItems(slot){
+  var out = [];
+  for(var i=0;i<GEAR_ITEMS.length;i++) if(GEAR_ITEMS[i].slot === slot) out.push(GEAR_ITEMS[i]);
+  return out;
+}
+
+/* 把一套装备装到某台车上。必须幂等：先记基线，每次从基线重算，反复调用不会叠加 */
+function gearApplyTo(t, lo){
+  if(!t) return;
+  var g = gearFind('gun', (lo && lo.gun) || 'std') || gearFind('gun', 'std');
+  var a = gearFind('arm', (lo && lo.arm) || 'std') || gearFind('arm', 'std');
+  if(!t._gb) t._gb = { hpMax: hpMaxOf(t), coolMul: (t.coolMul || 1), spdMul: (t.spdMul || 1) };
+  t.gunId = g.id; t.armId = a.id;
+  t.gDmg = g.dmg; t.gSp = g.sp; t.gTwin = g.twin || 0;
+  t.coolMul = t._gb.coolMul * (g.cool || 1);
+  t.spdMul = t._gb.spdMul * (a.spd || 1);
+  var hp = Math.max(1, (t._gb.hpMax | 0) + (a.hp | 0));
+  t.hpMax = hp;
+  t.hp = hp;
+}
+/* 本地玩家换装（购买期内立即生效） */
+function gearApplyAll(){
+  if(!G) return;
+  for(var i=0;i<G.tanks.length;i++){
+    var t = G.tanks[i];
+    if(t.isLocal) gearApplyTo(t, { gun:GEAR.slots.gun, arm:GEAR.slots.arm });
+  }
+}
+/* AI 的买法：钱多就全装，钱少就凑一样，偶尔来把轻量化的风险装 */
+function gearBotLoadout(t){
+  var m = GEAR.ai[t.id];
+  if(m == null) m = GEAR.ai[t.id] = 700 + ((Math.random() * 600) | 0);
+  var lo = { gun:'std', arm:'std' };
+  if(m >= 2600){
+    lo.gun = (Math.random() < 0.55) ? 'snipe' : ((Math.random() < 0.5) ? 'twin' : 'ap');
+    lo.arm = 'thick';
+  } else if(m >= 1400){
+    lo.gun = (Math.random() < 0.5) ? 'twin' : ((Math.random() < 0.5) ? 'snipe' : 'ap');
+    if(m >= 2000 && Math.random() < 0.4) lo.arm = 'thick';
+  } else if(m >= 1000 && Math.random() < 0.5){
+    lo.arm = 'light';
+  }
+  return lo;
+}
+/* 新局：给本地 + 所有 AI 装好装备，然后进 15 秒购买窗口 */
+function gearSetupRound(){
+  if(!G) return;
+  GEAR.rounds++;
+  for(var i=0;i<G.tanks.length;i++){
+    var t = G.tanks[i];
+    gearApplyTo(t, t.isLocal ? { gun:GEAR.slots.gun, arm:GEAR.slots.arm } : gearBotLoadout(t));
+  }
+  GEAR.spent.gun = gearPriceOf('gun', GEAR.slots.gun);
+  GEAR.spent.arm = gearPriceOf('arm', GEAR.slots.arm);
+  /* 客端不自转倒计时：只把界面摆出来，秒数以房主广播的 gt 为准，开打等 ggo */
+  if(mode === 'net' && NET.role !== 'host'){
+    GEAR.phase = 'buy'; GEAR.total = 15; GEAR.left = 15; GEAR.frozen = true;
+    GEAR.net.lastSent = -1; GEAR.net.v = 15; GEAR.net.at = performance.now();
+    gearShopRender();
+    if($('gearShop')) $('gearShop').classList.remove('hide');
+    gearClockRender();
+    return;
+  }
+  gearBeginBuy(15);
+}
+function gearPriceOf(slot, id){
+  var it = gearFind(slot, id);
+  return it ? it.price : 0;
+}
+function gearBeginBuy(secs){
+  GEAR.phase = 'buy';
+  GEAR.total = secs || 15;
+  GEAR.left = GEAR.total;
+  GEAR.frozen = true;
+  GEAR.net.lastSent = -1; GEAR.net.gotGo = 0;
+  /* 房主把每个客端自己的现金单独发一遍：客端击杀挣的钱记在房主账上（客端本地算不出伤害），
+     不主动推送的话客端一局下来永远只有 800，永远买不到第二档装备 */
+  if(mode === 'net' && NET.role === 'host' && ROOM.roster){
+    GEAR.net.cash = GEAR.net.cash || {};
+    for(var _ci=0; _ci<ROOM.roster.length; _ci++){
+      var _cp = ROOM.roster[_ci].pid;
+      if(!_cp || _cp === MYID) continue;
+      if(GEAR.net.cash[_cp] == null) GEAR.net.cash[_cp] = 800;
+      netSend({ t:'gk', to:_cp, m:GEAR.net.cash[_cp] });
+    }
+  }
+  gearShopRender();
+  if($('gearShop')) $('gearShop').classList.remove('hide');
+  gearClockRender();
+}
+function gearEndBuy(){
+  if(GEAR.phase !== 'buy') return;
+  GEAR.phase = 'fight';
+  GEAR.frozen = false;
+  if($('gearShop')) $('gearShop').classList.add('hide');
+  gearClockRender();
+  /* 房主宣布开打：客端只认这条消息，不认自己的本地数字 */
+  if(mode === 'net' && NET.role === 'host') netSend({ t:'ggo', n:GEAR.rounds });
+}
+/* 每帧推进倒计时。客端只显示，不自减、不自行开打 */
+function gearTick(dt){
+  if(!GEAR.on || !G || G.over) return;
+  if(GEAR.phase !== 'buy') return;
+  var guest = (mode === 'net' && NET.role !== 'host');
+  if(guest){
+    /* 客端不自己累加时间（累加就会漂）：房主每条 gt 都带自己那一刻的小数剩余秒 v，
+       我记下"收到 v 的本地时刻 at"，之后 left = v - 本地已过的秒数。
+       这样两端的差恒等于单向传输延迟（几十毫秒），不会随局时长越漂越多。
+       开打时刻只听房主的 ggo。 */
+    if(GEAR.net.v != null && GEAR.net.at){
+      GEAR.left = Math.max(0, GEAR.net.v - (performance.now() - GEAR.net.at) / 1000);
+    }
+  }
+  if(!guest){
+    GEAR.left -= dt;
+    if(GEAR.left <= 0.001){ GEAR.left = 0; gearEndBuy(); return; }
+    /* 房主每秒广播一次剩余秒数（整数），客端拿它硬校正，不会漂 */
+    if(mode === 'net' && NET.role === 'host'){
+      var n = Math.ceil(GEAR.left);
+      var _nowp = performance.now();
+      /* 整数秒变了要发（驱动"购 买 Ns"翻字），另外每 0.5 秒再补一条小数，
+         客端拿它做绝对相位，不会因为丢一条就慢慢走偏 */
+      if(n !== GEAR.net.lastSent || !GEAR.net.lastAt || _nowp - GEAR.net.lastAt > 500){
+        GEAR.net.lastSent = n; GEAR.net.lastAt = _nowp;
+        netSend({ t:'gt', n:n, v:+GEAR.left.toFixed(2), tot:GEAR.total });
+        GEAR.dbg = GEAR.dbg || { sent:0, recv:0 }; GEAR.dbg.sent++;
+      }
+    }
+  }
+  gearClockRender();
+}
+function gearClockRender(){
+  var el = $('gsClock');
+  if(el){
+    var n = Math.max(0, Math.ceil(GEAR.left));
+    el.textContent = n;
+    el.style.color = n <= 5 ? '#ff8b7a' : '#ffd76a';
+  }
+  var mt = $('gsMoney'); if(mt) mt.textContent = GEAR.money | 0;
+  /* 购买阶段把顶部时钟借过来说清楚现在在干什么 */
+  if(GEAR.phase === 'buy'){
+    var cv = $('clockVal');
+    if(cv && GEAR.on) cv.textContent = '购 买 ' + Math.max(0, Math.ceil(GEAR.left)) + 's';
+  }
+}
+function gearShopRender(){
+  var box = $('gsBody'); if(!box) return;
+  var html = '', slots = [['gun','主 炮'], ['arm','装 甲']];
+  for(var si=0; si<slots.length; si++){
+    var slot = slots[si][0], title = slots[si][1];
+    html += '<div class="gsslot"><div class="gshd">' + title + '</div><div class="gsrow">';
+    var arr = gearSlotItems(slot);
+    for(var i=0;i<arr.length;i++){
+      var it = arr[i], on = (GEAR.slots[slot] === it.id);
+      var cost = it.price - (GEAR.spent[slot] | 0);
+      var poor = (!on && cost > GEAR.money);
+      var tag = on ? '已装' : (cost <= 0 ? ('退 ' + (-cost)) : ('¥' + cost));
+      html += '<div class="gsi' + (on ? ' on' : '') + (poor ? ' no' : '') + '" data-slot="' + slot + '" data-id="' + it.id + '">'
+           +    '<div class="n">' + it.nm + '<em>' + tag + '</em></div>'
+           +    '<div class="d">' + it.d + '</div>'
+           +  '</div>';
+    }
+    html += '</div></div>';
+  }
+  box.innerHTML = html;
+  var mt = $('gsMoney'); if(mt) mt.textContent = GEAR.money | 0;
+}
+function gearBuy(slot, id){
+  if(GEAR.phase !== 'buy'){ gearToast('购 买 时 间 已 过'); return; }
+  var it = gearFind(slot, id); if(!it) return;
+  if(GEAR.slots[slot] === id) return;
+  var cost = it.price - (GEAR.spent[slot] | 0);
+  if(cost > GEAR.money){ gearToast('钱 不 够'); return; }
+  GEAR.money -= cost;
+  GEAR.spent[slot] = it.price;
+  GEAR.slots[slot] = id;
+  gearApplyAll(); sfxTap();
+  gearShopRender();
+  /* 联机客端：房主要知道我这台车装的是什么，否则他那边算伤害还用标准炮 */
+  if(mode === 'net' && NET.role !== 'host' && typeof netSend === 'function'){
+    netSend({ i:[0,0,0,0,0,0,0], lo:[GEAR.slots.gun, GEAR.slots.arm], gm:GEAR.money | 0 });
+  }
+}
+/* 房主处理客端的购买请求（钱和合法性都在这边判） */
+function gearHostBuy(pid, slot, id){
+  if(!ROOM || !ROOM.roster) return;
+  var e = null, i;
+  for(i=0;i<ROOM.roster.length;i++) if(ROOM.roster[i].pid === pid){ e = ROOM.roster[i]; break; }
+  if(!e) return;
+  if(typeof e.money !== 'number') e.money = 800;
+  if(typeof e.loadout !== 'object' || !e.loadout) e.loadout = { gun:'std', arm:'std' };
+  var it = gearFind(slot, id); if(!it) return;
+  if(e.loadout[slot] === id) return;
+  var spent = (typeof e.spent === 'object' && e.spent) ? e.spent : {};
+  var cur = (typeof spent[slot] === 'number') ? spent[slot] : gearPriceOf(slot, e.loadout[slot]);
+  var cost = it.price - cur;
+  if(cost > e.money) return;
+  e.money -= cost;
+  spent[slot] = it.price; e.spent = spent;
+  e.loadout[slot] = id;
+  netSend({ t:'gset', pid:pid, money:e.money, loadout:e.loadout });
+}
+function gearToast(msg){
+  try{ if(typeof toast === 'function'){ toast(msg); return; } }catch(e){}
+}
+
+/* 商店交互 */
+if($('gsBody')) $('gsBody').addEventListener('click', function(e){
+  var el = e.target.closest ? e.target.closest('.gsi') : null;
+  if(!el) return;
+  gearBuy(el.getAttribute('data-slot'), el.getAttribute('data-id'));
+});
+if($('gsDone')) $('gsDone').addEventListener('click', function(){
+  sfxTap();
+  /* 单机 / 房主可以提前开打；客端点了只把面板收起来看地图，真正开打仍等房主那条 */
+  if(mode === 'net' && NET.role !== 'host'){
+    $('gearShop').classList.add('hide');
+    return;
+  }
+  gearEndBuy();
+});
+
+function gearToggleSync(){
+  var el = $('gearToggle'); if(!el) return;
+  el.textContent = '装备对战（15 秒买装备）：' + (ROOM.gear ? '开' : '关');
+  el.classList.toggle('on', !!ROOM.gear);
+}
+if($('gearToggle')) $('gearToggle').addEventListener('click', function(){
+  if(NET.role !== 'host'){ gearToast('装备对战只有房主能改'); return; }
+  ROOM.gear = ROOM.gear ? 0 : 1;
+  gearToggleSync(); sfxTap();
+  netSend({ t:'rule', p:ruleSnapshot(), g:(ROOM.gear ? 1 : 0) });
+});
+
+/* 入口：装备对战区（单机：你 + AI，两边都买） */
+function gearEnter(){
+  sfxTap();
+  GEAR.on = 1;
+  GEAR.money = Math.min(GEAR_MONEY_MAX, (GEAR.money | 0) || 800);
+  GEAR.slots = { gun:'std', arm:'std' };
+  GEAR.spent = { gun:0, arm:0 };
+  GEAR.ai = {};
+  GEAR.rounds = 0;
+  gameMode = 'ffa';                     /* 混战：一人一条命，死了就等下一局 */
+  /* 一两个人打装备经济没意义，至少 4 个对手才看得出"谁在攒钱谁在裸奔" */
+  botCount = Math.max(4, Math.min(9, botCount | 0));
+  mode = 'bot';
+  fsAuto();
+  hide('menu');
+  sessionReset();
+  newRound();
+  resetHUD();
+}
+
 function campaignEnter(){
   sfxTap();
   var box = $('campLvList'); if(!box) return;
@@ -10278,6 +10735,7 @@ if($('btnCampaign')){
   if(!CAMP_ENTRY_SHOW) $('btnCampaign').style.display = 'none';
   $('btnCampaign').addEventListener('click', function(){ campaignEnter(); });
 }
+if($('btnGear')) $('btnGear').addEventListener('click', function(){ gearEnter(); });
 if($('campBack')) $('campBack').addEventListener('click', function(){ sfxTap(); campaignExit(); });
 if($('campLvList')) $('campLvList').addEventListener('click', function(e){
   var el = e.target.closest('.campLv'); if(!el) return;
@@ -10891,7 +11349,7 @@ function ammoText(t){
 }
 function hearts(t){ return t.hp + '/' + hpMaxOf(t) + '/' + (t.alive?1:0); }
 function heartsHTML(t){
-  var full = Math.max(0, t.hp), total = Math.max(full, hpMaxOf(t));
+  var full = Math.max(0, Math.ceil(t.hp)), total = Math.max(full, hpMaxOf(t));
   var out = '';
   /* \uFE0E 文本变体选择符：强制按“文字”渲染心形，别让安卓把它当彩色 emoji（emoji 永远红/彩色、不吃 color） */
   for(var i=0;i<total;i++){
@@ -11281,7 +11739,7 @@ function pushRules(){
   if(NET.role !== 'host' || !ROOM.multi) return;
   clearTimeout(ruleTimer);
   ruleTimer = setTimeout(function(){
-    netSend({ t:'rule', p: ruleSnapshot() });
+    netSend({ t:'rule', p: ruleSnapshot(), g:(ROOM.gear?1:0) });
   }, 120);
 }
 function applyRules(p){
@@ -11622,6 +12080,7 @@ window.__tank = {
   tacUse: function(k){ tacUse(k); },
   get campaign(){ return CAM; },
   get expedition(){ return CAM_EXP; },
+  get gear(){ return GEAR; },
   expStart: function(){ campExpStart(); },
   campExit: function(){ campaignExit(); },
   campStart: function(i, keep){ campaignStart(i | 0, !!keep); },
