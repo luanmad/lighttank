@@ -825,7 +825,7 @@
 <div id="fireHint">按住开火</div>
 <div id="tacBar" class="hide"></div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.16</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.17</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -10272,7 +10272,12 @@ function campRetryWave(){
 }
 
 /* ---- 事件绑定 ---- */
-if($('btnCampaign')) $('btnCampaign').addEventListener('click', function(){ campaignEnter(); });
+/* 战役入口开关：先关掉。改 true 即刻重新露出（代码、关卡、远征都还在，只是不入口） */
+var CAMP_ENTRY_SHOW = false;
+if($('btnCampaign')){
+  if(!CAMP_ENTRY_SHOW) $('btnCampaign').style.display = 'none';
+  $('btnCampaign').addEventListener('click', function(){ campaignEnter(); });
+}
 if($('campBack')) $('campBack').addEventListener('click', function(){ sfxTap(); campaignExit(); });
 if($('campLvList')) $('campLvList').addEventListener('click', function(e){
   var el = e.target.closest('.campLv'); if(!el) return;
