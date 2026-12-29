@@ -919,7 +919,7 @@
 <div id="fireHint">按住开火</div>
 <div id="tacBar" class="hide"></div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.32</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.33</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -3364,6 +3364,7 @@ function autoNextTick(){
 var SESSION = { total: 300, left: 300, active: false, rounds: 0, stat: {}, teamKills: [0,0], wins: [0,0] };
 function sessionTotal(){ var t = (P.time | 0); return t > 0 ? t : 300; }
 function sessionReset(){
+  gearSessionReset();
   SESSION.total = sessionTotal(); SESSION.left = SESSION.total; SESSION.active = true;
   SESSION.rounds = 0; SESSION.stat = {}; SESSION.teamKills = [0,0]; SESSION.wins = [0,0];   // 全场累计从零开始
   SESSION.fromHost = false;              // 统计归零后重新等房主那份（客端）
@@ -7501,9 +7502,14 @@ function netGuestTick(dt){
   for(var pj=0;pj<G.tanks.length;pj++) if(G.tanks[pj].isLocal){ myTk = G.tanks[pj]; break; }
   var av = aimInput();
   if(myTk && myTk.alive){
-    var mvP = tankMoveInput(0);
+    /* 装备局购买期整局冻结（房主那边 step() 直接 return，客端的本地预测以前没管这一层，
+       于是倒计时里客端能自己开走坦克、房主侧却不动 —— 联机时这就是"我明明看到自己走了"）。
+       冻住时连累计步长一起清掉，解冻第一帧不会补跑一大段。 */
+    var _frzMv = !!(GEAR.on && GEAR.frozen);
+    if(_frzMv) myTk._acc = 0;
+    var mvP = _frzMv ? { x:0, y:0 } : tankMoveInput(0);
     myTk.mx = mvP.x; myTk.my = mvP.y;
-    myTk._acc = (myTk._acc || 0) + Math.min(0.2, dt);
+    if(!_frzMv) myTk._acc = (myTk._acc || 0) + Math.min(0.2, dt);
     var gcount = 0, fs = 1/120;
     if(G.tanks.length > 1) separateTanks(fs);
     while(myTk._acc >= fs && gcount < 30){ moveTank(myTk, fs, av); myTk._acc -= fs; gcount++; }
@@ -9601,6 +9607,19 @@ function gearBotLoadout(t){
 /* 每场比赛（进装备局 / 建装备房 / 进装备房）都从 GEAR_START_MONEY 开始：
    上一场剩下的钱不带过来，联机也不能把上一间的账带进新房间 */
 var GEAR_START_MONEY = 800;
+/* 「再来一场」= 整场重新开始：不只是比分归零，所有人的装备回标准、钱包回起手 800。
+   单机与联机两端都调这一处（客端的 again 也是本地跑一遍），所以两边看到的是同一套初始状态。 */
+function gearSessionReset(){
+  if(!GEAR.on) return;
+  gearResetWallet();
+  GEAR.slots = { gun:'std', arm:'std' };
+  GEAR.spent = { gun:0, arm:0 };
+  GEAR.rounds = 0;
+  GEAR.ai = {};
+  GEAR.net.cash = {};
+  GEAR.net.map = null;
+  GEAR.died = 0;
+}
 function gearResetWallet(){
   GEAR.money = GEAR_START_MONEY;
   GEAR.pending = { gun:null, arm:null };
