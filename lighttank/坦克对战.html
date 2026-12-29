@@ -923,7 +923,7 @@
 <div id="fireHint">按住开火</div>
 <div id="tacBar" class="hide"></div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.38</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.39</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -2733,7 +2733,13 @@ function killPayPop(x, y, amt){
   if(!G || !GEAR.on) return;
   if(!G.pays) G.pays = [];
   if(G.pays.length > 8) G.pays.shift();          /* 最多同时 8 个，连杀刷屏也不爆 */
-  G.pays.push({ x:x, y:y, amt:(amt | 0), life:1.35, max:1.35 });
+  /* 用绝对时间戳驱动，不用每帧 dt：
+     出局观战 / 本局结束（G.over）时主循环不再 update，靠 dt 的飘字会永远停在原地不消失
+     —— 用户手机联机截到两个卡住的 +$300 就是这个原因。
+     同时同一次连杀里的多条往右下错开一点，免得叠成一坨看不清。 */
+  var n = G.pays.length;
+  G.pays.push({ x:x, y:y, amt:(amt | 0), t0:performance.now(),
+                dx:(n % 4) * 0.42, dy:Math.floor(n / 4) * 0.30 });
 }
 /* 上扬音阶：双杀 2 音、三杀 3 音、四杀 4 音；5 杀及以上交给 unbelievable 原声。
    上一版听不见的两个真原因，一起修：
@@ -7147,8 +7153,27 @@ function applySnapshot(o){
         k.svy = (k.svy == null) ? ivy : (k.svy * 0.55 + ivy * 0.45);
       } else { k.svx = 0; k.svy = 0; }      // 重生 / 传送，别当速度
     }
-    if(k.netInit){ k.nx = d[0]; k.ny = d[1]; }
-    else { if(!k.isLocal){ k.x = d[0]; k.y = d[1]; } k.netInit = true; k.nx = d[0]; k.ny = d[1]; }
+    /* 购买期（全场冻结）连自己这台也直接贴房主坐标：这时谁也动不了，
+       本地预测没有任何价值，反而会让"开局画面"两端摆位/朝向不一样（用户实拍的两屏不一致）。
+       开打后自己那台继续走本地预测，手感不受影响。 */
+    var _buyFreeze = !!(GEAR.on && GEAR.phase === 'buy' && G && !G.over);
+    /* 战斗中的兜底：正常本地预测与房主的差距只有零点几格；一旦差出 2.5 格，
+       说明不是延迟而是"两端摆的根本不是同一台车的位置"（重生/传送/名单错位），
+       这时硬贴一次，别让客端整局都在错误位置上打。 */
+    var _hardFix = false;
+    if(k.isLocal && !_buyFreeze && !k.netInit) _hardFix = true;
+    else if(k.isLocal && !_buyFreeze && (Math.abs(k.x - d[0]) > 2.5 || Math.abs(k.y - d[1]) > 2.5)) _hardFix = true;
+    if(!k.isLocal || _buyFreeze || _hardFix){
+      if(_buyFreeze && (Math.abs(k.x - d[0]) > 0.01 || Math.abs(k.y - d[1]) > 0.01)){
+        k.vx = 0; k.vy = 0; k.svx = 0; k.svy = 0;
+      }
+      k.x = d[0]; k.y = d[1];
+      if(_buyFreeze){
+        k.aim = d[2]; k.naim = d[2];
+        if(d[15] != null){ k.hull = d[15]; k.nhull = d[15]; }
+      }
+    }
+    k.netInit = true; k.nx = d[0]; k.ny = d[1];
     if(o.nm && o.nm[i]) k.name = o.nm[i];
     if(d[12]) k.name = d[12];
     /* 客端补音效：伤害是房主权威算的，客端这里只收到 hp / alive 的变化。
@@ -7776,13 +7801,7 @@ function step(dt){
       if(G.rings[_ri].life <= 0) G.rings.splice(_ri,1);
     }
   }
-  /* 击杀奖励飘字（+$300）：自己往上飘 1.35 秒 */
-  if(G.pays){
-    for(var _pi=G.pays.length-1; _pi>=0; _pi--){
-      G.pays[_pi].life -= dt;
-      if(G.pays[_pi].life <= 0) G.pays.splice(_pi,1);
-    }
-  }
+
   /* 补给的生成/超时/拾取只在房主跑；客端等快照 */
   if(mode !== 'net' || NET.role === 'host') updatePickups(dt);
 }
@@ -8535,11 +8554,13 @@ function render(){
 
   /* 击杀奖励：目标点上方飘一个 +$300，给"挣钱"这件事一个即时反馈（连杀大字之外的补充） */
   if(G.pays && G.pays.length){
-    for(var _qi=0;_qi<G.pays.length;_qi++){
+    var _qnow = performance.now();
+    for(var _qi=G.pays.length-1;_qi>=0;_qi--){
       var _qp = G.pays[_qi];
-      var _qa = Math.max(0, _qp.life / _qp.max);       // 1 → 0
-      var _qk = 1 - _qa;                               // 0 → 1
-      var _qx = wx(_qp.x), _qy = wy(_qp.y) - (0.9 + _qk * 1.9) * s;
+      var _qk = (_qnow - _qp.t0) / 1350;                // 0 → 1（1.35 秒走完）
+      if(_qk >= 1){ G.pays.splice(_qi, 1); continue; }
+      var _qa = 1 - _qk;
+      var _qx = wx(_qp.x + (_qp.dx || 0)), _qy = wy(_qp.y + (_qp.dy || 0)) - (0.9 + _qk * 1.9) * s;
       ctx.globalAlpha = Math.min(1, _qa * 1.8);
       ctx.font = '800 ' + Math.round(Math.max(14, s * 0.34)) + 'px system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif';
       ctx.textAlign = 'center';
