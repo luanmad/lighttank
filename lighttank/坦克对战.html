@@ -913,7 +913,7 @@
 <div id="fireHint">按住开火</div>
 <div id="tacBar" class="hide"></div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.30</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.31</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -3048,6 +3048,7 @@ function damage(t, from, dmg, ig){
   if(t.isLocal) sfxHit(0); else sfxHitFoe(panOf(t), attOf(t));
   if(t.hp <= 0){
     t.alive = false;
+    if(t.isLocal && GEAR.on) GEAR.died = 1;      /* 本局我被打掉了：下一局装备清空，得重买 */
     t.streak = 0;                      /* 连杀被终结：死了就断 */
 
     t.deaths = (t.deaths || 0) + 1;
@@ -7055,6 +7056,9 @@ function applySnapshot(o){
       }
     }
     k.naim = d[2]; k.hp = d[3]; k.alive = !!d[4]; k.reload = d[5]; k.ammo = d[6]; k.kills = d[7]; k.deaths = d[8] || 0;
+    /* 客端的死亡判定在房主那边做，我这边只从快照感知：自己那台变成 not alive 就记一笔，
+       下一局开局把装备清掉（和房主端一致） */
+    if(!k.alive && k.isLocal && GEAR.on) GEAR.died = 1;
     if(d[14] != null) k.shield = d[14];          // 护盾（无敌）剩余毫秒也跟着房主，不然客端会一直闪白
     if(d[15] != null) k.nhull = d[15];           // 车头朝向（履带），炮塔和车体分开转
     if(d[19] != null){                            // 别人的主炮/装甲外观（只影响画面，不改本地数值）
@@ -9534,6 +9538,7 @@ var GEAR_START_MONEY = 800;
 function gearResetWallet(){
   GEAR.money = GEAR_START_MONEY;
   GEAR.pending = { gun:null, arm:null };
+  GEAR.died = 0;
   GEAR.spent = { gun:0, arm:0 };
   GEAR.net.cash = {};
   GEAR.ai = {};
@@ -9546,6 +9551,13 @@ function gearSetupRound(){
   if(!G) return;
   GEAR.rounds++;
   GEAR.pending = { gun:null, arm:null };      /* 上一局没确认的选择不带过来 */
+  /* 上一局被打掉了：装备不保留，回到标准炮 + 标准装甲（钱照旧跨局累），想上档得重新买 */
+  if(GEAR.died){
+    GEAR.died = 0;
+    GEAR.slots = { gun:'std', arm:'std' };
+    GEAR.spent = { gun:0, arm:0 };
+    setTimeout(function(){ try{ toast('上一局你被打掉了 · 装备已清空，得重新买'); }catch(e){} }, 700);
+  }
   /* 钱跨局全带走，只受每场 5000 上限约束（GEAR_MONEY_MAX），不再按局封顶 */
   GEAR.money = Math.min(GEAR.money | 0, GEAR_MONEY_MAX);
   var _ck;
@@ -12603,7 +12615,15 @@ window.__tank = {
     for(var i=0;i<G.tanks.length;i++) if(G.tanks[i].id === id) t = G.tanks[i];
     if(!t) return 'no tank ' + id;
     t.alive = false; t.hp = 0;
+    if(t.isLocal && GEAR.on) GEAR.died = 1;
     checkOver();
+    return 'ok';
+  },
+  dmg: function(id, fromId, d, ig){          /* 调试/自测出口：走真实 damage 路径 */
+    var t = null, f = null, i;
+    for(i=0;i<G.tanks.length;i++){ if(G.tanks[i].id === id) t = G.tanks[i]; if(G.tanks[i].id === fromId) f = G.tanks[i]; }
+    if(!t) return 'no tank ' + id;
+    damage(t, f ? f.id : null, d == null ? 1 : d, ig !== false);
     return 'ok';
   },
   perf: function(on){
