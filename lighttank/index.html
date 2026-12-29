@@ -923,7 +923,7 @@
 <div id="fireHint">按住开火</div>
 <div id="tacBar" class="hide"></div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.40</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.41</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -2445,6 +2445,14 @@ function pulseFire(x,y){
 /* 每台车自己的半径：普通车没有 r 字段，全部回落到常量 → PVP 行为一点不变。
    只有战役 Boss 会带 r，靠这三个函数把"大一号"贯彻到移动、受击、绘制三处。 */
 function tankR(t){ return (t && t.r) ? t.r : TANK_R; }
+/* 炮口到车心的世界距离：必须和 drawTank 画炮管用的那条公式一致
+   （画的时候 bl = tankR*1.22(s像素半径比例)*1.52*len），否则子弹会从车体里冒出来。
+   以前出膛点写死 tankR+0.2，比炮口短半截，看上去就是从车体中后方飞的。 */
+function muzzleLen(t){
+  if(typeof GUN_ART === 'undefined') return tankR(t) + 0.2;   /* 脚本还没跑到 GUN_ART 那一行时的兜底 */
+  var ga = GUN_ART[(t && t.gunId) || 'std'] || GUN_ART.std;
+  return tankR(t) * 1.22 * 1.52 * (ga.len || 1) + 0.06;
+}
 function tankMoveR(t){ return (t && t.r) ? Math.max(MOVE_R, t.r * 0.9) : MOVE_R; }
 function canOccupy(t, x, y){
   var mr = tankMoveR(t);
@@ -2648,7 +2656,7 @@ function fire(t){
   if(t.ammo <= 0) t.reload = P.reload;         // 打空 → 自动换弹（CS 一样）
   var sp = P.bspeed * (t.gSp || 1);
   // 贴墙开火时炮口可能在墙里，退回到不重叠的位置，避免一出生就乱弹
-  var d = tankR(t) + 0.2;
+  var d = muzzleLen(t);
   while(d > tankMoveR(t) && bulletBlocked(t.x + Math.cos(t.aim)*d, t.y + Math.sin(t.aim)*d)){
     d -= 0.04;
   }
@@ -7630,7 +7638,7 @@ function netGuestTick(dt){
       myTk.recoil = 1; myTk.muzzle = 1;
       myTk.ammo--;
       if(myTk.ammo <= 0) myTk.reload = P.reload;
-      var pd = TANK_R + 0.2;
+      var pd = muzzleLen(myTk);
       while(pd > MOVE_R && bulletBlocked(myTk.x + Math.cos(myTk.aim)*pd, myTk.y + Math.sin(myTk.aim)*pd)) pd -= 0.04;
       G.bullets.push({ x: myTk.x + Math.cos(myTk.aim)*pd, y: myTk.y + Math.sin(myTk.aim)*pd,
                        vx: Math.cos(myTk.aim)*P.bspeed, vy: Math.sin(myTk.aim)*P.bspeed,
@@ -11068,7 +11076,7 @@ function bossVolley(t, n, spread){
   var base = Math.atan2(hero.y - t.y, hero.x - t.x);
   t.recoil = 1; t.muzzle = 1;
   sfxFire(panOf(t), 1);
-  var d0 = tankR(t) + 0.26, sp = P.bspeed * 0.92;
+  var d0 = muzzleLen(t) + 0.06, sp = P.bspeed * 0.92;
   for(var i=0;i<n;i++){
     var a = base + (i - (n - 1) / 2) * spread;
     var ox = t.x + Math.cos(a) * d0, oy = t.y + Math.sin(a) * d0;
