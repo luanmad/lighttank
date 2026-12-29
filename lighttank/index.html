@@ -923,7 +923,7 @@
 <div id="fireHint">按住开火</div>
 <div id="tacBar" class="hide"></div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.39</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.40</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -6621,8 +6621,8 @@ function onRoomMsg(text){
     return;
   }
   if(m.t === 'ggo' && NET.role === 'guest'){
-    /* 开打时刻只听房主这一条，本地数字到 0 也不自己开 */
-    if(GEAR.on) gearEndBuy();
+    /* 开打时刻以房主这条为准（本地归零只是兜底） */
+    if(GEAR.on){ GEAR.net.gotGo = 1; gearEndBuy(); }
     return;
   }
   if(m.t === 'bye'){
@@ -6971,7 +6971,7 @@ function onNetMsg(raw){
 /* ---- 房主：构造一帧快照 ---- */
 function buildSnap(includeBullets){
   NET.snapSeq = (NET.snapSeq || 0) + 1;
-  var o = { s:1, sq:NET.snapSeq, t:+(G.t||0).toFixed(2), sl:+SESSION.left.toFixed(1), st:Math.round(SESSION.total), tk:[], bl:[], mp:NET.mapDirty, ov:G.over?1:0, wn:(G.winner?G.winner.id:0), tw:G.teamWin, tu:G.timeUp?1:0, pk:null, pe:G.pkEvt };
+  var o = { s:1, sq:NET.snapSeq, t:+(G.t||0).toFixed(2), sl:+SESSION.left.toFixed(1), st:Math.round(SESSION.total), tk:[], bl:[], mp:NET.mapDirty, ov:G.over?1:0, wn:(G.winner?G.winner.id:0), tw:G.teamWin, tu:G.timeUp?1:0, pk:null, pe:G.pkEvt, gp:(GEAR.on ? (GEAR.phase || '') : '') };
   for(var i=0;i<G.tanks.length;i++){
     var k = G.tanks[i];
     o.tk.push([+k.x.toFixed(2), +k.y.toFixed(2), +k.aim.toFixed(2), k.hp, k.alive?1:0, Math.round(k.reload), k.ammo, k.kills, k.deaths||0,
@@ -7072,6 +7072,13 @@ function netHostFinal(){
 function applySnapshot(o){
   if(!G) return;
   if(o.gmv){ GEAR.net.map = o.gmv; }
+  /* 房主已经在打了、我这边还挂着购买倒计时 —— 说明 ggo 这条消息丢了（QoS0 会丢）。
+     以前只能干等，房主开打了我还锁着不动，看着就是"房主开打了非房主还在倒计时"。
+     快照里带着房主的阶段，收到 fight 就地结束购买期。 */
+  if(o.gp === 'fight' && GEAR.on && GEAR.phase === 'buy' && !G.over){
+    GEAR.net.gotGo = 1;
+    gearEndBuy();
+  }
   /* P2P 与中继可能同时送来同一帧：房主那边只要还有一个人没直连，就会两条路都发一份。
      同一 sq 只认第一次 —— 重复应用会让"快照到达间隔"统计失真，也可能把画面往回拽。 */
   if(o.sq){
@@ -7163,6 +7170,10 @@ function applySnapshot(o){
     var _hardFix = false;
     if(k.isLocal && !_buyFreeze && !k.netInit) _hardFix = true;
     else if(k.isLocal && !_buyFreeze && (Math.abs(k.x - d[0]) > 2.5 || Math.abs(k.y - d[1]) > 2.5)) _hardFix = true;
+    /* 刚开打这一小段（1.5 秒内）把阈值收紧到 1.0 格：这一段最容易出现"倒计时里一个位置、
+       一开打人跳到别处"（购买期用的是本地摆位、开打才拿到房主权威坐标）。
+       1.0 格 ≈ 200ms 的正常延迟差，正常预测不会超过它，越界就说明是错位而不是延迟。 */
+    else if(k.isLocal && !_buyFreeze && G.t < 1.5 && (Math.abs(k.x - d[0]) > 1.0 || Math.abs(k.y - d[1]) > 1.0)) _hardFix = true;
     if(!k.isLocal || _buyFreeze || _hardFix){
       if(_buyFreeze && (Math.abs(k.x - d[0]) > 0.01 || Math.abs(k.y - d[1]) > 0.01)){
         k.vx = 0; k.vy = 0; k.svx = 0; k.svy = 0;
@@ -9831,7 +9842,16 @@ function gearEndBuy(){
   sfxBuyGo();
   gearClockRender();
   /* 房主宣布开打：客端只认这条消息，不认自己的本地数字 */
-  if(mode === 'net' && NET.role === 'host') netSend({ t:'ggo', n:GEAR.rounds });
+  if(mode === 'net' && NET.role === 'host'){
+    /* 开打指令必须双通道 + 重发三条：只走一条 QoS0，丢一条客端就永远停在购买期
+       （用户反馈的"房主开打了、非房主还在倒计时"）。客端收到多条无副作用（phase 已不是 buy 就直接返回）。 */
+    var _gg = { t:'ggo', n:GEAR.rounds };
+    var _ggs = JSON.stringify(_gg);
+    try{ netSend(_gg); }catch(e){}
+    try{ mqPubTo(_ggs, ROOM.code ? roomTopic(ROOM.code) : MQ.topic); }catch(e){}
+    setTimeout(function(){ try{ netSend(_gg); mqPubTo(_ggs, ROOM.code ? roomTopic(ROOM.code) : MQ.topic); }catch(e){} }, 220);
+    setTimeout(function(){ try{ mqPubTo(_ggs, ROOM.code ? roomTopic(ROOM.code) : MQ.topic); }catch(e){} }, 700);
+  }
 }
 /* 每帧推进倒计时。客端只显示，不自减、不自行开打 */
 function gearTick(dt){
@@ -9845,6 +9865,12 @@ function gearTick(dt){
        开打时刻只听房主的 ggo。 */
     if(GEAR.net.v != null && GEAR.net.at){
       GEAR.left = Math.max(0, GEAR.net.v - (performance.now() - GEAR.net.at) / 1000);
+    }
+    /* 归零后的兜底：ggo 丢了就自己结束购买期（宽限 0.7 秒，正常延迟远小于这个数）。
+       不给这条兜底的话，客端会永远停在"购买 0s"、锁着动不了，房主那边早就在打了。 */
+    if(GEAR.left <= 0.001 && !GEAR.net.gotGo){
+      if(!GEAR.net.zeroAt) GEAR.net.zeroAt = performance.now();
+      if(performance.now() - GEAR.net.zeroAt > 700){ GEAR.net.gotGo = 1; gearEndBuy(); return; }
     }
   }
   if(!guest){
