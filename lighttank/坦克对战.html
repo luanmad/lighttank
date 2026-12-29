@@ -274,7 +274,10 @@
   #gearDlg .cfoot .btn.ghost{background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.22);color:#cfe3f2;}
   @media (max-width:560px){ #gearDlg .gdrow{flex-direction:column;} #gearDlg .gdb{padding:10px 8px;font-size:13px;} }
   /* 机器人数量：直接复用菜单里的 .cntb / .cntrow / .cnthd 视觉 */
-  #gearDlg .gcnt{display:flex;flex-direction:column;gap:5px;align-items:center;margin-top:11px;}
+  /* 高度固定：自由混战只有一行、两队有两行，不固定的话切模式面板会变高，
+     整个弹窗上下重排，按下和抬起就落不到同一张卡片上（点两队反而选成混战） */
+  #gearDlg .gcntbox{min-height:116px;display:flex;align-items:center;justify-content:center;margin-top:9px;}
+  #gearDlg .gcnt{display:flex;flex-direction:column;gap:5px;align-items:center;width:100%;}
   #gearDlg .gcnt.hide{display:none;}
   #gearDlg .gcnt .cntb{width:34px;height:28px;line-height:28px;font-size:14px;border-radius:9px;}
   /* iPhone 全屏指南 */
@@ -899,7 +902,7 @@
 <div id="fireHint">按住开火</div>
 <div id="tacBar" class="hide"></div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.23</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.24</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -9781,6 +9784,8 @@ function gearDlgOpen(){
   }
   var go = $('gearDlgGo');   if(go)   go.onclick   = function(){ gearDlgClose(); gearEnter(GEAR_GM); };
   var cc = $('gearDlgCancel'); if(cc) cc.onclick   = function(){ sfxTap(); gearDlgClose(); };
+  var hb = $('gearDlgHost');  if(hb)  hb.onclick   = function(){ gearDlgClose(); gearNetHost(GEAR_GM); };
+  var jb = $('gearDlgJoin');  if(jb)  jb.onclick   = function(){ gearDlgClose(); gearNetJoin(); };
   d.onclick = function(e){ if(e.target === this) gearDlgClose(); };
   /* 每次打开都按上次选的重置一遍高亮 */
   if(row){
@@ -9818,6 +9823,40 @@ function gearEnter(gm){
   resetHUD();
 }
 
+/* ===== 装备对战区 · 联机 =====
+   建房：按弹窗里选的模式开一间「装备对战已开」的房间（房间规则里 g=1，客端进房就知道要买装备）。
+   加入：走和主菜单「输房间号加入」同一套流程；进房后如果房主没开装备，只提示一句，不强改别人的房。 */
+var GEAR_NET_JOIN = 0;                  /* 从装备区点了「输号加入」，进房后要检查一次房主有没有开装备 */
+function gearNetHost(gm){
+  sfxTap();
+  LOBCFG.mode = (gm === 'team') ? 'team' : 'ffa';
+  LOBCFG.needCode = true;
+  ROOM.gear = 1;                        /* 必须先置好再建房：lobbyCreate 之后接入的客端读的就是它 */
+  try{ sessionReset(); }catch(e){}
+  lobbyCreate();
+  /* 房间页是 lobbyCreate 里延时拉起来的，等它出来再把开关文案刷对 */
+  setTimeout(function(){ try{ gearToggleSync(); }catch(e){} }, 1400);
+  setTimeout(function(){ toast('装备对战已开：把房间号发给朋友'); }, 1600);
+}
+function gearNetJoin(){
+  sfxTap();
+  var pickSide = function(c, side){
+    var code = String(c || '').replace(/\D/g, '').slice(0, 4);
+    if(code.length !== 4){ toast('房间号是 4 位数字'); return; }
+    LOBCFG.side = side | 0;
+    GEAR_NET_JOIN = 1;
+    lobbyEnter();
+    setTimeout(function(){ lobbyJoin(code); }, 240);
+    /* 进房后看一眼房主开没开：没开就别让玩家干等着买装备 */
+    setTimeout(function(){
+      if(GEAR_NET_JOIN && NET.role === 'guest' && !ROOM.gear) toast('这间房没开装备对战，先按普通对战打');
+      GEAR_NET_JOIN = 0;
+    }, 3000);
+  };
+  if(typeof askRoomCode === 'function'){
+    askRoomCode('进 装 备 房', '填 4 位房间号、选好战队：房主开了装备才能买装备', pickSide, { withSide:true, okText:'进 房' });
+  }
+}
 function campaignEnter(){
   sfxTap();
   var box = $('campLvList'); if(!box) return;
@@ -12586,6 +12625,7 @@ window.__tank = {
       <div class="gdb on" data-m="ffa">自由混战<div class="gdsub">各自为战 · 4~9 个对手</div></div>
       <div class="gdb" data-m="team">两队对战<div class="gdsub">蓝队 vs 红队 · 默认 3 对 3</div></div>
     </div>
+    <div class="gcntbox">
     <div class="gcnt" id="gearBotBox">
       <div class="cnthd">对手数量（1~9，含你共 10 辆）</div>
       <div class="cntrow" id="gearCntRow">
@@ -12607,9 +12647,14 @@ window.__tank = {
         <div class="cntb" data-n="7">7</div><div class="cntb" data-n="8">8</div><div class="cntb" data-n="9">9</div>
       </div>
     </div>
+    </div>
     <div class="cfoot">
       <div class="btn ghost" id="gearDlgCancel">取消</div>
-      <div class="btn" id="gearDlgGo">进 入</div>
+      <div class="btn" id="gearDlgGo">单 机 开 打</div>
+    </div>
+    <div class="cfoot">
+      <div class="btn ghost" id="gearDlgHost">建 房（联机）</div>
+      <div class="btn ghost" id="gearDlgJoin">输 号 加 入</div>
     </div>
   </div>
 </div>
