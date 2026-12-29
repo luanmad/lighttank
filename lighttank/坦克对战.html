@@ -923,7 +923,7 @@
 <div id="fireHint">按住开火</div>
 <div id="tacBar" class="hide"></div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.41</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.42</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -8655,7 +8655,15 @@ function render(){
     var rgb2 = rgbOf(bcol);
     var dot  = mixTo(rgb2, 255, mine ? 0.62 : 0.45);
     var _gun = b.g || 'std';
-    var tail = s * (mine ? 3.6 : (safe ? 3.2 : 3.9)) * (GUN_SHOT_F[_gun] || 1);
+    /* 弹道尾巴（格）不能越过自己那根炮管：刚出膛时尾巴为 0，飞出炮口后逐渐变长。
+       以前尾巴长度固定，弹一离开炮口就有一段尾巴压在车体/炮管上，
+       看着像"炮口后面多挂了一截"，而且弹越往外移（v1.0.41 出膛点改到炮口），这截露得越明显。 */
+    var tailW = (mine ? 3.6 : (safe ? 3.2 : 3.9)) * (GUN_SHOT_F[_gun] || 1);
+    if(ownerT){
+      var _dOwn = Math.hypot(b.x - ownerT.x, b.y - ownerT.y);
+      tailW = Math.min(tailW, Math.max(0, _dOwn - muzzleLen(ownerT)));
+    }
+    var tail = s * tailW;
 
     // 弹道：一条细直线（尾巴略淡）+ 靠弹头的一小段更实
     ctx.lineCap = 'round';
