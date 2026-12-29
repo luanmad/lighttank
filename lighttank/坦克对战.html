@@ -774,6 +774,7 @@
   .gsfoot{display:flex;gap:8px;margin-top:5px}
   .gsfoot .btn{flex:1;text-align:center;font-size:12.5px;padding:7px;border-radius:8px}
   #gsDone{background:linear-gradient(180deg,#2f7cb8,#1b466b);border:1px solid rgba(120,200,255,.45)}
+  #gsDone.wait{background:rgba(255,255,255,.07);border-color:rgba(140,190,230,.3);color:#9fb3c8}
   #gsClock{font-size:18px;letter-spacing:1px;color:#ffd76a;font-variant-numeric:tabular-nums}
   #gsClose{flex:0 0 96px;background:rgba(255,255,255,.06);border:1px solid rgba(140,190,230,.3);color:#cfe0f2}
   /* 购买阶段的顶部大字 */
@@ -902,7 +903,7 @@
 <div id="fireHint">按住开火</div>
 <div id="tacBar" class="hide"></div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.24</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.25</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -9693,6 +9694,13 @@ function gearShopOpen(on){
   box.classList.toggle('hide', !on);
 }
 function gearShopBtnSync(){
+  /* 客端不能决定开打：按钮直接写明白，免得点了以为坏了 */
+  var dn = $('gsDone');
+  if(dn){
+    var waitHost = (mode === 'net' && NET.role !== 'host' && GEAR.phase === 'buy');
+    dn.textContent = waitHost ? '等 房 主 开 打' : '开 打';
+    dn.classList.toggle('wait', waitHost);
+  }
   var b = $('btnGearShop'); if(!b) return;
   b.classList.toggle('hide', !(GEAR.on && GEAR.phase === 'buy'));
 }
@@ -9708,6 +9716,7 @@ if($('gsDone')) $('gsDone').addEventListener('click', function(){
   /* 单机 / 房主可以提前开打；客端点了只把面板收起来看地图，真正开打仍等房主那条 */
   if(mode === 'net' && NET.role !== 'host'){
     gearShopOpen(false);
+    gearToast('开打由房主决定（还剩 ' + Math.max(0, Math.ceil(GEAR.left)) + ' 秒）');
     return;
   }
   gearEndBuy();
