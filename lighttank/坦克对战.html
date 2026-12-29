@@ -903,7 +903,7 @@
 <div id="fireHint">按住开火</div>
 <div id="tacBar" class="hide"></div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.25</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.26</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -9695,11 +9695,12 @@ function gearShopOpen(on){
 }
 function gearShopBtnSync(){
   /* 客端不能决定开打：按钮直接写明白，免得点了以为坏了 */
+  /* 联机：开打统一由倒计时结束触发，谁都不能提前；单机仍可提前开打 */
   var dn = $('gsDone');
   if(dn){
-    var waitHost = (mode === 'net' && NET.role !== 'host' && GEAR.phase === 'buy');
-    dn.textContent = waitHost ? '等 房 主 开 打' : '开 打';
-    dn.classList.toggle('wait', waitHost);
+    var waitClock = (mode === 'net' && GEAR.phase === 'buy');
+    dn.textContent = waitClock ? '等 倒 计 时 开 打' : '开 打';
+    dn.classList.toggle('wait', waitClock);
   }
   var b = $('btnGearShop'); if(!b) return;
   b.classList.toggle('hide', !(GEAR.on && GEAR.phase === 'buy'));
@@ -9714,9 +9715,10 @@ if($('gsClose')) $('gsClose').addEventListener('click', function(){
 if($('gsDone')) $('gsDone').addEventListener('click', function(){
   sfxTap();
   /* 单机 / 房主可以提前开打；客端点了只把面板收起来看地图，真正开打仍等房主那条 */
-  if(mode === 'net' && NET.role !== 'host'){
+  /* 联机（房主也一样）：不能提前，统一等倒计时归零，由房主那一条 ggo 宣布开打 */
+  if(mode === 'net'){
     gearShopOpen(false);
-    gearToast('开打由房主决定（还剩 ' + Math.max(0, Math.ceil(GEAR.left)) + ' 秒）');
+    gearToast('联机统一等倒计时结束开打（还剩 ' + Math.max(0, Math.ceil(GEAR.left)) + ' 秒）');
     return;
   }
   gearEndBuy();
