@@ -886,6 +886,7 @@
 
 <div id="panel">
   <div class="panel-foot"><div id="btnQuitGame" class="danger">退出游戏</div></div>
+  <div class="pnote" id="quitNote" style="display:none"></div>
   <h3>房间规则 · 全场统一</h3>
   <div class="pnote" id="ruleLockNote" style="display:none">联机中：规则由房主设定并实时同步，你这边只能查看（想改让房主改）</div>
   <div class="ctl"><label>移动速度 <output id="oSpeed"></output></label><input id="sSpeed" type="range" min="2" max="7" step="0.1"></div>
@@ -919,7 +920,7 @@
 <div id="fireHint">按住开火</div>
 <div id="tacBar" class="hide"></div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.34</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.35</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -5336,6 +5337,7 @@ function onMq(text){
 
 /* ---------- 大厅：扫描 + 列表 ---------- */
 function lobbyEnter(){
+  try{ gearLeaveBuyUI(); }catch(e){}
   try{ if(typeof wakeOn === 'function') wakeOn(); }catch(e){}
   netApiProbe();
   try{ wsLeave(); }catch(e){}     // 回大厅就把这条连接从旧房间分组里摘出来
@@ -5530,6 +5532,9 @@ function botsRebuild(fillToCap){
 function isRoomHost(){ return NET.role === 'host'; }
 /* 房间头：只有开启了房间号才显示房号，没开就只提示"点房间名进" */
 function roomHead(){
+  /* 房间页每次刷新都把装备购买那套临时 UI 收掉：房间里等人 / 局间回房时
+     GEAR.phase 可能还停在 'buy'，商店面板也还开着，就会叠在房间页上。 */
+  try{ gearLeaveBuyUI(); }catch(e){}
   var needCode = !!ROOM.needCode || (!isRoomHost() && !!ROOM.code && !ROOM.needCodeKnown);
   if($('netTitle')) $('netTitle').textContent = roomTitle();
   var badge = $('modeBadge');
@@ -5558,9 +5563,28 @@ function roomHead(){
   }
 }
 
+/* 回到「房间页 / 大厅」时把装备对战的临时 UI 收干净。
+   以前一局打完回房间，GEAR.phase 还停在 'buy'、商店面板也还开着，
+   于是房间页上叠着购买面板和「购买 Ns 装备准备」时钟 —— 就是用户截的那张"画面错乱"。 */
+function gearLeaveBuyUI(){
+  GEAR.phase = '';
+  GEAR.left = 0;
+  GEAR.frozen = false;
+  GEAR.shopBack = 0;
+  try{ if($('gearShop')) $('gearShop').classList.add('hide'); }catch(e){}
+  try{ if($('btnGearShop')) $('btnGearShop').classList.add('hide'); }catch(e){}
+  try{
+    var cv = $('clockVal');
+    if(cv){ cv.style.color = ''; }
+    var cb = $('clockTop'), cs = cb && cb.querySelector('i');
+    if(cs && cs.textContent === '装 备 准 备') cs.textContent = '全场剩余';
+  }catch(e){}
+}
+
 function showRoomUI(){
   /* 进房间就要求常亮：以前只有开打之后才 wakeOn，在房间里等人 / 等下一局的几十秒里
      iPhone 直接黑屏，亮屏回来 WebView 还可能被系统回收（本地状态清零 → 看着像被换了队）。 */
+  try{ gearLeaveBuyUI(); }catch(e){}
   try{ if(typeof wakeOn === 'function') wakeOn(); }catch(e){}
   setFlat(true);
   hide('menu'); hide('lobby'); hide('scan'); show('net');
@@ -7809,6 +7833,9 @@ function loop(ts){
   updateReloadBtn();
   qualityTick(dt);
   updateEngine(dt);
+  /* 兜底互斥：房间页（#net）只要还开着，装备购买面板 / 「购买 Ns」就一律不许留在屏幕上。
+     任何路径（局间回房、中途有人进房、消息乱序）把两者叠到一起，下一帧就在这里拆开。 */
+  if(GEAR.phase === 'buy' && !$('net').classList.contains('hide')) gearLeaveBuyUI();
   var clockBox = document.getElementById('clockTop'), clockVal = document.getElementById('clockVal');
   if(clockBox && clockVal){
     var clockSub = clockBox.querySelector('i');
@@ -7889,8 +7916,10 @@ function loop(ts){
     var lim = SESSION.active ? SESSION.total : sessionTotal();
     var leftS = Math.max(0, Math.ceil(SESSION.active ? SESSION.left : lim));
     var mm = Math.floor(leftS/60), ss = leftS % 60;
-    /* 装备对战区：购买阶段这一行改说"还要买多少秒"（联机时就是房主广播的那一条） */
-    if(GEAR.on && GEAR.phase === 'buy'){
+    /* 装备对战区：购买阶段这一行改说"还要买多少秒"（联机时就是房主广播的那一条）。
+       只在真正进入战场时才这么显示：房间页（#net 还开着）或这一局已经结束（G.over）时
+       一律回落到全场剩余，不然房间页上会挂着"购买 8s"跟购买面板一起叠出来。 */
+    if(GEAR.on && GEAR.phase === 'buy' && G && !G.over && $('net').classList.contains('hide')){
       clockVal.textContent = '购 买 ' + Math.max(0, Math.ceil(GEAR.left)) + 's';
       clockVal.style.color = GEAR.left <= 5 ? '#ff8b7a' : '#ffd76a';
       if(clockSub) clockSub.textContent = '装 备 准 备';
@@ -12486,6 +12515,7 @@ function openPanel(){
 function closePanel(){
   var pn = $('panel'); if(pn) pn.classList.remove('show');
   var sh = $('pshade'); if(sh) sh.classList.remove('show');
+  try{ quitBtnReset(); }catch(e){}          // 收起设置就取消"待确认退出"状态
   try{
     if(GEAR.shopBack){
       GEAR.shopBack = 0;
@@ -12539,35 +12569,34 @@ $('btnReset').addEventListener('click', function(){
   saveParams(); syncPanel(); pushRules();
 });
 
-/* 退出游戏：二次确认走一个独立弹窗，而不是"再点一次按钮"。
-   原因：手机上手指粗，第二次点击很容易落在同一位置被当成连续两点；
-   弹窗把"取消/退出"分到两个有间距的按钮上，误退的概率基本为零。 */
+/* 退出游戏：不弹独立确认页，就在「退出游戏」这个按钮上做二次点击确认。
+   第一次点：按钮变红显示「再点一次确认退出」，下面一行说明后果；
+   3 秒内再点同一个按钮才真退；超时或收起设置面板自动恢复原文字。 */
+var QUIT = { armed:0, t:0, note:'' };
+function quitBtnReset(){
+  var b = $('btnQuitGame');
+  QUIT.armed = 0;
+  clearTimeout(QUIT.t); QUIT.t = 0;
+  if(b){ b.classList.remove('arm'); b.textContent = '退出游戏'; }
+  if($('quitNote')){ $('quitNote').style.display = 'none'; $('quitNote').textContent = ''; }
+}
 function askQuitGame(){
-  var old = document.getElementById('quitAsk');
-  if(old) old.parentNode.removeChild(old);
-  var inCamp = (mode === 'campaign'), inNet = (mode === 'net' || ROOM.running);
-  var sub = inCamp ? '这一关的进度会丢掉（已通关的关卡记录不受影响）'
-          : inNet  ? '会离开当前房间，本局不算战绩'
-          :          '回到主菜单，本局不算战绩';
-  var wrap = document.createElement('div');
-  wrap.id = 'quitAsk';
-  wrap.className = 'overlay'; wrap.style.zIndex = '90';
-  wrap.innerHTML = '<div class="bdwrap" style="max-width:320px">'
-    + '<h2 style="font-size:17px;letter-spacing:2px">退 出 游 戏 ？</h2>'
-    + '<div class="sub" style="margin:8px 0 16px">' + sub + '</div>'
-    + '<div class="bfoot" style="display:flex;gap:10px">'
-    + '<div class="btn ghost" id="qCancel" style="flex:1">再 打 会</div>'
-    + '<div class="btn danger" id="qOk" style="flex:1">退 出</div>'
-    + '</div></div>';
-  document.body.appendChild(wrap);
-  sfxTap();
-  wrap.querySelector('#qCancel').addEventListener('click', function(){
-    wrap.parentNode && wrap.parentNode.removeChild(wrap); sfxTap();
-  });
-  wrap.querySelector('#qOk').addEventListener('click', function(){
-    wrap.parentNode && wrap.parentNode.removeChild(wrap);
+  var b = $('btnQuitGame'); if(!b) return;
+  if(QUIT.armed && (Date.now() - QUIT.armed) < 3000){   // 第二次点：真退
+    quitBtnReset();
     doQuitGame();
-  });
+    return;
+  }
+  var inCamp = (mode === 'campaign'), inNet = (mode === 'net' || ROOM.running);
+  var sub = inCamp ? '再点一次，这一关的进度会丢掉（已通关的关卡记录不受影响）'
+          : inNet  ? '再点一次，会离开当前房间，本局不算战绩'
+          :          '再点一次，回到主菜单，本局不算战绩';
+  QUIT.armed = Date.now();
+  b.classList.add('arm'); b.textContent = '再点一次确认退出';
+  if($('quitNote')){ $('quitNote').textContent = sub + '（3 秒内有效）'; $('quitNote').style.display = 'block'; }
+  clearTimeout(QUIT.t);
+  QUIT.t = setTimeout(quitBtnReset, 3000);
+  sfxTap();
 }
 $('btnQuitGame').addEventListener('click', askQuitGame);
 
