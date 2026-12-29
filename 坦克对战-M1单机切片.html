@@ -877,7 +877,7 @@
 <div id="fireHint">按住开火</div>
 <div id="tacBar" class="hide"></div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.19</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.20</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -6820,7 +6820,8 @@ function buildSnap(includeBullets){
     var k = G.tanks[i];
     o.tk.push([+k.x.toFixed(2), +k.y.toFixed(2), +k.aim.toFixed(2), k.hp, k.alive?1:0, Math.round(k.reload), k.ammo, k.kills, k.deaths||0,
       k.pid || ('t' + k.id), (k.team|0), nmEnc(tName(k)), k.bot?1:0, k.color, Math.round(k.shield||0),
-      Math.round((k.hull != null ? k.hull : k.aim) * 100) / 100, k.id, Math.round(k.spd || 0), (k.streak | 0)]);
+      Math.round((k.hull != null ? k.hull : k.aim) * 100) / 100, k.id, Math.round(k.spd || 0), (k.streak | 0),
+      gearCodeOf(k)]);
   }
   /* 补给列表：只有开补给的图才带，其他图省带宽（客端看到 pk=null 就清空自己那份） */
   if(pickupsOn()){
@@ -7019,6 +7020,11 @@ function applySnapshot(o){
     k.naim = d[2]; k.hp = d[3]; k.alive = !!d[4]; k.reload = d[5]; k.ammo = d[6]; k.kills = d[7]; k.deaths = d[8] || 0;
     if(d[14] != null) k.shield = d[14];          // 护盾（无敌）剩余毫秒也跟着房主，不然客端会一直闪白
     if(d[15] != null) k.nhull = d[15];           // 车头朝向（履带），炮塔和车体分开转
+    if(d[19] != null){                            // 别人的主炮/装甲外观（只影响画面，不改本地数值）
+      var _gi2 = (d[19] / 4) | 0, _ai2 = d[19] % 4;
+      k.gunId = GEAR_GUN_IDS[_gi2] || 'std';
+      k.armId = GEAR_ARM_IDS[_ai2] || 'std';
+    }
     if(d[17] != null) k.spd = d[17];             // 增速 buff 剩余毫秒（房主算的）
     else if(k.spd) k.spd = 0;
     if(k.reload > 0 && k.ammo === 0) k.ammo = 0;
@@ -8517,6 +8523,18 @@ function drawCores(s){
   }
 }
 
+/* 主炮造型：管数 / 左右偏移 / 长度倍数 / 粗细倍数 / 炮口样式
+   让"买了什么"直接画在车上 —— 不然商店里换了枪，场上还是一模一样的车 */
+var GUN_ART = {
+  std:   { bars:1, off:0,    len:1.00, w:1.00, style:'plain',  ac:'228,252,255' },
+  twin:  { bars:2, off:0.19, len:0.98, w:0.74, style:'plain',  ac:'228,252,255' },
+  rapid: { bars:1, off:0,    len:0.80, w:1.42, style:'vent',   ac:'255,176,92'  },
+  shot:  { bars:1, off:0,    len:0.88, w:1.62, style:'flare',  ac:'255,214,110' },
+  snipe: { bars:1, off:0,    len:1.48, w:0.66, style:'scope',  ac:'140,232,255' },
+  ap:    { bars:1, off:0,    len:1.05, w:1.00, style:'pierce', ac:'255,124,110' },
+  quad:  { bars:4, off:0.22, len:0.98, w:0.52, style:'plain',  ac:'228,252,255' },
+  heavy: { bars:1, off:0,    len:1.10, w:2.30, style:'brake',  ac:'255,150,110' }
+};
 function drawTank(t, s){
   /* 实测用：记下"这一帧屏幕上到底是按哪个坐标画的"，联机对齐与否以它为准（t.x/y 会被延迟层临时改写） */
   t._dx = t.x; t._dy = t.y;
@@ -8538,7 +8556,10 @@ function drawTank(t, s){
   var lighter = mixTo(rgb, 255, 0.56);    // 炮塔方块（更亮）
   var ink = '9,17,26';                    // 线稿深蓝
   var rec = t.recoil * r * 0.22;
-  var bl = r*1.52 - rec;                  // 炮口位置
+  var _ga = GUN_ART[t.gunId] || GUN_ART.std;
+  var bl = r*1.52*_ga.len - rec;          // 炮口位置（按主炮长度）
+  var _arm = t.armId || 'std';
+  var _thick = (_arm === 'thick'), _light = (_arm === 'light');
   var ringOn = !(gameMode === 'team' && t.team === 1);   // 红队去掉最外光圈
 
   /* ---------- 身后柔光（掉帧时先砍这个，一辆车一张大贴图，最吃填充率） ---------- */
@@ -8562,12 +8583,58 @@ function drawTank(t, s){
   /* ---------- 车体底盘圆盘 ---------- */
   ctx.shadowColor = 'rgba(' + rgb + ',.7)';
   ctx.shadowBlur = LOWGPU ? 0 : Math.max(4, r*0.4);   // 手机上一帧十几台车都在跑 shadowBlur，直接关掉（外层光晕精灵还在）
+  var _br = r * (_thick ? 1.06 : (_light ? 0.80 : 0.94));    // 底盘半径：加厚更大、轻量化更小
   ctx.fillStyle = 'rgba(' + light + ',1)';
-  ctx.beginPath(); ctx.arc(cx, cy, r*0.94, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(cx, cy, _br, 0, Math.PI*2); ctx.fill();
   ctx.shadowBlur = 0;
   ctx.strokeStyle = 'rgba(' + ink + ',.92)';
-  ctx.lineWidth = Math.max(1.2, r*0.10);
-  ctx.beginPath(); ctx.arc(cx, cy, r*0.94, 0, Math.PI*2); ctx.stroke();
+  ctx.lineWidth = Math.max(1.2, r*(_thick ? 0.14 : 0.10));
+  ctx.beginPath(); ctx.arc(cx, cy, _br, 0, Math.PI*2); ctx.stroke();
+
+  /* ---------- 加厚装甲：底盘外圈一圈护板（跟着车头方向），远看比标准车"胖一圈" ---------- */
+  if(_thick){
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(t.hull != null ? t.hull : t.aim);
+    for(var _ai2=0; _ai2<8; _ai2++){
+      var _aa2 = _ai2 * Math.PI/4;
+      ctx.save();
+      ctx.translate(Math.cos(_aa2) * _br * 0.86, Math.sin(_aa2) * _br * 0.86);
+      ctx.rotate(_aa2);
+      ctx.fillStyle = 'rgba(' + mixTo(rgb, 0, 0.52) + ',.97)';
+      roundRectAt(-r*0.17, -r*0.18, r*0.34, r*0.36, r*0.05);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(' + ink + ',.75)';
+      ctx.lineWidth = Math.max(1, r*0.04);
+      roundRectAt(-r*0.17, -r*0.18, r*0.34, r*0.36, r*0.05);
+      ctx.stroke();
+      ctx.restore();
+    }
+    /* 尾甲：车尾再加一块厚板，加厚车从后面看也是"多一截" */
+    ctx.fillStyle = 'rgba(' + mixTo(rgb, 0, 0.44) + ',.96)';
+    roundRectAt(-_br*0.96, -_br*0.52, _br*0.40, _br*1.04, r*0.06);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(' + ink + ',.7)';
+    ctx.lineWidth = Math.max(1, r*0.04);
+    roundRectAt(-_br*0.96, -_br*0.52, _br*0.40, _br*1.04, r*0.06);
+    ctx.stroke();
+    ctx.restore();
+  }
+  /* ---------- 轻量化：车头两侧两条流线槽（表示削了装甲） ---------- */
+  if(_light){
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(t.hull != null ? t.hull : t.aim);
+    ctx.strokeStyle = 'rgba(' + mixTo(rgb, 255, 0.78) + ',.95)';
+    ctx.lineWidth = Math.max(1.2, r*0.10);
+    for(var _ls2=-1; _ls2<=1; _ls2+=2){
+      ctx.beginPath();
+      ctx.moveTo(r*0.30, _ls2*r*0.52);
+      ctx.quadraticCurveTo(r*0.72, _ls2*r*0.60, r*0.94, _ls2*r*0.40);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
 
   /* ---------- 车体（履带）：朝前进方向 ---------- */
   ctx.save();
@@ -8575,7 +8642,10 @@ function drawTank(t, s){
   ctx.rotate(t.hull != null ? t.hull : t.aim);
 
   /* ---------- 履带：车体两侧，深底 + 密集浅齿 ---------- */
-  var tw = r*0.40, tl = r*1.96, off = r*0.73, tn = 9, i, x, y;
+  var tw = r*0.40*(_thick ? 1.16 : (_light ? 0.80 : 1)), i, x, y;
+  var tl = r*1.96*(_thick ? 1.02 : (_light ? 0.96 : 1));
+  var off = r*0.73*(_thick ? 1.03 : (_light ? 0.94 : 1));
+  var tn = _light ? 6 : 9;
   ctx.lineCap = 'butt';
   for(var sd = -1; sd <= 1; sd += 2){
     y = sd * off;
@@ -8596,7 +8666,8 @@ function drawTank(t, s){
   ctx.rotate(t.aim);
 
   /* ---------- 炮塔：长方形车体块 ---------- */
-  var bw = r*1.86, bh = r*1.02;
+  var bw = r*1.86*(_thick ? 1.06 : (_light ? 0.90 : 1));
+  var bh = r*1.02*(_thick ? 1.10 : (_light ? 0.92 : 1));
   ctx.fillStyle = 'rgba(' + lighter + ',1)';
   roundRectAt(-bw/2, -bh/2, bw, bh, r*0.10);
   ctx.fill();
@@ -8611,13 +8682,60 @@ function drawTank(t, s){
   ctx.fillStyle = 'rgba(' + mixTo(rgb, 255, 0.62) + ',1)';
   ctx.beginPath(); ctx.arc(0, 0, r*0.32, 0, Math.PI*2); ctx.fill();
 
-  /* ---------- 白炮管（黑描边，压在车体上） ---------- */
-  ctx.strokeStyle = 'rgba(' + ink + ',.95)';
-  ctx.lineWidth = r*0.44;
-  ctx.beginPath(); ctx.moveTo(r*0.18, 0); ctx.lineTo(bl, 0); ctx.stroke();
-  ctx.strokeStyle = 'rgba(228,252,255,.98)';
-  ctx.lineWidth = r*0.28;
-  ctx.beginPath(); ctx.moveTo(r*0.24, 0); ctx.lineTo(bl - r*0.04, 0); ctx.stroke();
+  /* ---------- 炮管：管数/长度/粗细/炮口样式都跟着买的主炮变 ---------- */
+  var _bwv = r*0.44*_ga.w, _bwIn = r*0.28*_ga.w;
+  for(var _bi=0; _bi<_ga.bars; _bi++){
+    var _k2 = (_ga.bars > 1) ? (2*_bi/(_ga.bars-1) - 1) : 0;
+    var _yo = _k2 * _ga.off * r;
+    var _x0 = r*0.18, _x1 = bl;
+    /* 双联/四联的中间管稍长一点，看得出是一组并列炮而不是一根粗管 */
+    if(_ga.bars > 1) _x1 = bl - Math.abs(_k2)*r*0.05;
+    ctx.strokeStyle = 'rgba(' + ink + ',.95)';
+    ctx.lineWidth = _bwv;
+    ctx.beginPath(); ctx.moveTo(_x0, _yo); ctx.lineTo(_x1, _yo); ctx.stroke();
+    ctx.strokeStyle = 'rgba(228,252,255,.98)';
+    ctx.lineWidth = _bwIn;
+    ctx.beginPath(); ctx.moveTo(_x0 + r*0.06, _yo); ctx.lineTo(_x1 - r*0.04, _yo); ctx.stroke();
+    /* 枪口色环：同一把炮在战场上一眼认出来（标准/双联/四联是白，其余各带一色） */
+    ctx.strokeStyle = 'rgba(' + _ga.ac + ',.98)';
+    ctx.lineWidth = _bwv;
+    ctx.beginPath(); ctx.moveTo(_x1 - r*0.10, _yo); ctx.lineTo(_x1 - r*0.04, _yo); ctx.stroke();
+  }
+  /* 炮口细节：一眼能认出是哪把炮 */
+  if(_ga.style === 'vent'){                       /* 速射炮：枪管散热孔 */
+    for(var _vi=0; _vi<3; _vi++){
+      ctx.fillStyle = 'rgba(' + ink + ',.9)';
+      var _vx = r*0.60 + _vi*r*0.16;
+      ctx.fillRect(_vx, -r*0.28, r*0.07, r*0.56);
+    }
+  } else if(_ga.style === 'flare'){               /* 霰弹炮：喇叭口 */
+    ctx.fillStyle = 'rgba(228,252,255,.98)';
+    ctx.beginPath();
+    ctx.moveTo(bl - r*0.02, -r*0.16); ctx.lineTo(bl + r*0.18, -r*0.30);
+    ctx.lineTo(bl + r*0.18, r*0.30);  ctx.lineTo(bl - r*0.02, r*0.16);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(' + ink + ',.9)'; ctx.lineWidth = Math.max(1, r*0.05); ctx.stroke();
+    ctx.fillStyle = 'rgba(' + ink + ',.85)';
+    ctx.beginPath(); ctx.arc(bl + r*0.10, 0, r*0.10, 0, Math.PI*2); ctx.fill();
+  } else if(_ga.style === 'scope'){               /* 狙击：炮塔上加瞄准镜 */
+    ctx.fillStyle = 'rgba(' + ink + ',.92)';
+    roundRectAt(-r*0.10, -bh*0.66, r*0.62, r*0.22, r*0.06); ctx.fill();
+    ctx.fillStyle = 'rgba(150,240,255,.95)';
+    roundRectAt(-r*0.02, -bh*0.60, r*0.16, r*0.10, r*0.03); ctx.fill();
+  } else if(_ga.style === 'pierce'){              /* 破甲：炮口尖锥（带红头，和标准炮区分） */
+    ctx.fillStyle = 'rgba(' + _ga.ac + ',.98)';
+    ctx.beginPath();
+    ctx.moveTo(bl - r*0.06, -r*0.14); ctx.lineTo(bl + r*0.20, 0);
+    ctx.lineTo(bl - r*0.06, r*0.14);  ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(' + ink + ',.9)'; ctx.lineWidth = Math.max(1, r*0.04); ctx.stroke();
+  } else if(_ga.style === 'brake'){               /* 重锤：炮口两道制退器 */
+    ctx.fillStyle = 'rgba(' + ink + ',.95)';
+    roundRectAt(bl - r*0.34, -r*0.20, r*0.12, r*0.40, r*0.03); ctx.fill();
+    roundRectAt(bl - r*0.14, -r*0.20, r*0.12, r*0.40, r*0.03); ctx.fill();
+    ctx.fillStyle = 'rgba(228,252,255,.9)';
+    roundRectAt(bl - r*0.32, -r*0.13, r*0.08, r*0.26, r*0.02); ctx.fill();
+    roundRectAt(bl - r*0.12, -r*0.13, r*0.08, r*0.26, r*0.02); ctx.fill();
+  }
 
   /* ---------- 炮口焰 ---------- */
   if(t.muzzle > 0){
@@ -9209,6 +9327,17 @@ var GEAR_ITEMS = [
 ];
 var GEAR_MONEY_MAX = 6000, GEAR_KILL_PAY = 300;
 var GEAR_BUY_SECS = 10;           // 每局开局的整体购买窗口（房主权威，两端同一个数）
+var GEAR_GUN_IDS = ['std','twin','rapid','shot','snipe','ap','quad','heavy'];
+var GEAR_ARM_IDS = ['std','thick','light'];
+/* 外观要同步：一辆车上"买了什么枪/什么甲"必须让同房其他人也看见，
+   所以快照里塞一个数字 gi*4+ai（0..31），比每帧发两个字符串省 */
+function gearCodeOf(t){
+  if(!t) return 0;
+  var gi = 0, ai = 0, i;
+  for(i=0;i<GEAR_GUN_IDS.length;i++) if(GEAR_GUN_IDS[i] === t.gunId) gi = i;
+  for(i=0;i<GEAR_ARM_IDS.length;i++) if(GEAR_ARM_IDS[i] === t.armId) ai = i;
+  return gi*4 + ai;
+}
 
 function gearFind(slot, id){
   for(var i=0;i<GEAR_ITEMS.length;i++){
@@ -12098,6 +12227,9 @@ window.__tank = {
   get map(){ return MAP; },
   get params(){ return P; },
   get cam(){ return { s: view.s, cells: N, vw: VW, vh: VH, lw: LW, lh: LH, span: (N*view.s)/Math.max(1,Math.min(VW,VH)) }; },
+  /* 世界坐标 → 屏幕坐标（调试/截图定位用） */
+  wx: function(x){ return wx(x); },
+  wy: function(y){ return wy(y); },
   get session(){ return SESSION; },
   get room(){ return ROOM; },
   /* 注意：下面（文件末尾）还有一个同名的 `net:` 门面对象，字面量里后写的会覆盖前面的，
