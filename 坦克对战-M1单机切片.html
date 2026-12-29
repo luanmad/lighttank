@@ -773,10 +773,15 @@
   /* 描述压成一行：手机横屏 390 高，8 把炮 + 装甲 + 开打按钮要一屏放完，不然得滚动 */
   .gsi .d{font-size:9.5px;color:#87a6bf;margin-top:1px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .gsi.on{border-color:#ffd76a;background:rgba(255,215,106,.13);box-shadow:0 0 0 1px rgba(255,215,106,.35) inset}
+  .gsi.pend{border-color:#7fd7ff;background:rgba(127,215,255,.15);box-shadow:0 0 0 1px rgba(127,215,255,.4) inset}
+  .gsi.pend .n em{color:#7fd7ff}
   .gsi.no{opacity:.42}
   .gsi.no .n em{color:#ff8b7a}
   .gsfoot{display:flex;gap:8px;margin-top:5px}
   .gsfoot .btn{flex:1;text-align:center;font-size:12.5px;padding:7px;border-radius:8px}
+  #gsBuy{flex:1.5;background:linear-gradient(180deg,#3a7f52,#1e4a30);border:1px solid rgba(120,255,190,.45)}
+  #gsBuy.dis{background:rgba(255,255,255,.06);border-color:rgba(140,190,230,.3);color:#8fa4b8}
+  .gshint{font-size:11px;color:#8fb0c9;margin-top:2px}
   #gsDone{background:linear-gradient(180deg,#2f7cb8,#1b466b);border:1px solid rgba(120,200,255,.45)}
   #gsDone.wait{background:rgba(255,255,255,.07);border-color:rgba(140,190,230,.3);color:#9fb3c8}
   #gsClock{font-size:18px;letter-spacing:1px;color:#ffd76a;font-variant-numeric:tabular-nums}
@@ -867,7 +872,8 @@
     <h2>购 买 装 备</h2>
     <div class="gsline"><span>余额 <b id="gsMoney">800</b></span><span id="gsClock">10</span></div>
     <div id="gsBody"></div>
-    <div class="gsfoot"><div class="btn" id="gsClose">收 起</div><div class="btn" id="gsDone">开 打</div></div>
+    <div class="gshint">点装备只是挑，按「确 认 购 买」才扣钱</div>
+    <div class="gsfoot"><div class="btn" id="gsClose">收 起</div><div class="btn" id="gsBuy">确 认 购 买</div><div class="btn" id="gsDone">开 打</div></div>
   </div>
 </div>
 <div id="gearTop"></div>
@@ -907,7 +913,7 @@
 <div id="fireHint">按住开火</div>
 <div id="tacBar" class="hide"></div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.29</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.30</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -9527,6 +9533,7 @@ function gearBotLoadout(t){
 var GEAR_START_MONEY = 800;
 function gearResetWallet(){
   GEAR.money = GEAR_START_MONEY;
+  GEAR.pending = { gun:null, arm:null };
   GEAR.spent = { gun:0, arm:0 };
   GEAR.net.cash = {};
   GEAR.ai = {};
@@ -9538,6 +9545,7 @@ function gearResetWallet(){
 function gearSetupRound(){
   if(!G) return;
   GEAR.rounds++;
+  GEAR.pending = { gun:null, arm:null };      /* 上一局没确认的选择不带过来 */
   /* 钱跨局全带走，只受每场 5000 上限约束（GEAR_MONEY_MAX），不再按局封顶 */
   GEAR.money = Math.min(GEAR.money | 0, GEAR_MONEY_MAX);
   var _ck;
@@ -9652,9 +9660,10 @@ function gearShopRender(){
     for(var i=0;i<arr.length;i++){
       var it = arr[i], on = (GEAR.slots[slot] === it.id);
       var cost = it.price | 0;
-      var poor = (!on && cost > GEAR.money);
-      var tag = on ? '已装' : (cost <= 0 ? '免 费' : ('¥' + cost));
-      html += '<div class="gsi' + (on ? ' on' : '') + (poor ? ' no' : '') + '" data-slot="' + slot + '" data-id="' + it.id + '">'
+      var isPend = (!on && GEAR.pending && GEAR.pending[slot] === it.id);
+      var poor = (!on && !isPend && cost > GEAR.money);
+      var tag = on ? '已装' : (isPend ? ('待购 ¥' + cost) : (cost <= 0 ? '免 费' : ('¥' + cost)));
+      html += '<div class="gsi' + (on ? ' on' : '') + (isPend ? ' pend' : '') + (poor ? ' no' : '') + '" data-slot="' + slot + '" data-id="' + it.id + '">'
            +    '<div class="n">' + it.nm + '<em>' + tag + '</em></div>'
            +    '<div class="d">' + it.d + '</div>'
            +  '</div>';
@@ -9663,24 +9672,45 @@ function gearShopRender(){
   }
   box.innerHTML = html;
   var mt = $('gsMoney'); if(mt) mt.textContent = GEAR.money | 0;
+  gearBuyBtnSync();
 }
-function gearBuy(slot, id){
+/* 确认按钮：显示本次要花多少；没挑东西就置灰 */
+function gearBuyBtnSync(){
+  var b = $('gsBuy'); if(!b) return;
+  var tot = gearPendingTotal();
+  b.textContent = tot > 0 ? ('确 认 购 买 ¥' + tot) : '确 认 购 买';
+  b.classList.toggle('dis', tot <= 0 || tot > GEAR.money);
+}
+/* 点卡片只是「挑」：记在 GEAR.pending 里，不扣钱；按「确 认 购 买」才结算。
+   以前点一下就扣，反复点几件就把钱扣光了（用户报过：3000 → 点几件 → 0）。 */
+function gearPick(slot, id){
   if(GEAR.phase !== 'buy'){ gearToast('购 买 时 间 已 过'); return; }
-  var it = gearFind(slot, id); if(!it) return;
-  if(GEAR.slots[slot] === id) return;
-  /* 每种装备都是全价买，换装不退差价：从便宜换成贵的只补差额会让人钻空子反复换，
-     现在一律按标价扣（原来已花的那份不退） */
-  var cost = it.price | 0;
-  if(cost > GEAR.money){ gearToast('钱 不 够'); return; }
-  GEAR.money -= cost;
-  GEAR.spent[slot] = (GEAR.spent[slot] | 0) + cost;
-  GEAR.slots[slot] = id;
-  gearApplyAll(); sfxTap();
-  gearShopRender();
+  if(!gearFind(slot, id)) return;
+  GEAR.pending = GEAR.pending || { gun:null, arm:null };
+  if(GEAR.slots[slot] === id || GEAR.pending[slot] === id) GEAR.pending[slot] = null;  /* 再点一次＝取消 */
+  else GEAR.pending[slot] = id;
+  sfxTap(); gearShopRender();
+}
+function gearPendingTotal(){
+  var p = GEAR.pending || {}, tot = 0, k;
+  for(k in p){ if(p.hasOwnProperty(k) && p[k] && p[k] !== GEAR.slots[k]) tot += gearPriceOf(k, p[k]); }
+  return tot;
+}
+function gearConfirmBuy(){
+  if(GEAR.phase !== 'buy'){ gearToast('购 买 时 间 已 过'); return false; }
+  var tot = gearPendingTotal();
+  if(tot <= 0){ gearToast('还 没 挑 装 备'); return false; }
+  if(tot > GEAR.money){ gearToast('钱 不 够：要 ' + tot + '，手上 ' + (GEAR.money | 0)); return false; }
+  GEAR.money -= tot;
+  var p = GEAR.pending, k;
+  for(k in p){ if(p.hasOwnProperty(k) && p[k]){ GEAR.slots[k] = p[k]; GEAR.spent[k] = (GEAR.spent[k] | 0) + gearPriceOf(k, p[k]); } }
+  GEAR.pending = { gun:null, arm:null };
+  gearApplyAll(); sfxTap(); gearShopRender();
   /* 联机客端：房主要知道我这台车装的是什么，否则他那边算伤害还用标准炮 */
   if(mode === 'net' && NET.role !== 'host' && typeof netSend === 'function'){
     netSend({ i:[0,0,0,0,0,0,0], lo:[GEAR.slots.gun, GEAR.slots.arm], gm:GEAR.money | 0 });
   }
+  return true;
 }
 /* 房主处理客端的购买请求（钱和合法性都在这边判） */
 function gearHostBuy(pid, slot, id){
@@ -9709,7 +9739,7 @@ function gearToast(msg){
 if($('gsBody')) $('gsBody').addEventListener('click', function(e){
   var el = e.target.closest ? e.target.closest('.gsi') : null;
   if(!el) return;
-  gearBuy(el.getAttribute('data-slot'), el.getAttribute('data-id'));
+  gearPick(el.getAttribute('data-slot'), el.getAttribute('data-id'));
 });
 /* 购买面板只是"调出来看一眼"，不是模态：购物车图标随时开合，10 秒里设置/榜单都还能点 */
 function gearShopOpen(on){
@@ -9736,8 +9766,17 @@ if($('btnGearShop')) $('btnGearShop').addEventListener('click', function(){
 if($('gsClose')) $('gsClose').addEventListener('click', function(){
   sfxTap(); gearShopOpen(false);
 });
+if($('gsBuy')) $('gsBuy').addEventListener('click', function(){
+  sfxTap(); gearConfirmBuy();
+});
 if($('gsDone')) $('gsDone').addEventListener('click', function(){
   sfxTap();
+  /* 还挑着没确认的：开打前替你结一次账（钱不够就丢掉，别把选择带到下一局） */
+  if(gearPendingTotal() > 0){
+    if(gearConfirmBuy()) gearToast('已 按 你 挑 的 买 好');
+    else GEAR.pending = { gun:null, arm:null };
+    gearShopRender();
+  }
   /* 单机 / 房主可以提前开打；客端点了只把面板收起来看地图，真正开打仍等房主那条 */
   /* 联机（房主也一样）：不能提前，统一等倒计时归零，由房主那一条 ggo 宣布开打 */
   if(mode === 'net'){
