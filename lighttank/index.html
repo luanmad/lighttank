@@ -923,7 +923,7 @@
 <div id="fireHint">按住开火</div>
 <div id="tacBar" class="hide"></div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.36</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.37</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -3929,6 +3929,7 @@ function panNode(p){
 
 function aTone(freq, dur, type, vol, slideTo, delay, pan, vb, atk){
   if(!SFX.ctx || !SFX.on) return;
+  SFX.n = (SFX.n || 0) + 1;         /* 播放计数（调试/自测用） */
   var t0 = SFX.ctx.currentTime + (delay || 0);
   var o = SFX.ctx.createOscillator();
   var g = SFX.ctx.createGain();
@@ -9696,8 +9697,17 @@ function gearSetupRound(){
   GEAR.spent.arm = gearPriceOf('arm', GEAR.slots.arm);
   /* 客端不自转倒计时：只把界面摆出来，秒数以房主广播的 gt 为准，开打等 ggo */
   if(mode === 'net' && NET.role !== 'host'){
-    GEAR.phase = 'buy'; GEAR.total = GEAR_BUY_SECS; GEAR.left = GEAR_BUY_SECS; GEAR.frozen = true;
-    GEAR.net.lastSent = -1; GEAR.net.v = GEAR_BUY_SECS; GEAR.net.at = performance.now();
+    /* 客端开局可能被 roster/go 重复触发，这段要幂等：已经在这个购买期里就只补 UI，
+       不把秒数/相位打回 10。以前每重进一次就重置 left/net.v，客端秒数会在
+       "10、8、10、8"之间来回跳，倒计时滴答也跟着重响。 */
+    var _buyLive = (GEAR.phase === 'buy' && G && !G.over && GEAR.left > 0.2);
+    GEAR.phase = 'buy'; GEAR.total = GEAR_BUY_SECS; GEAR.frozen = true;
+    GEAR.net.lastSent = -1;
+    if(!_buyLive){
+      GEAR.left = GEAR_BUY_SECS;
+      GEAR._tickN = 0; GEAR._tickDone = {};
+      GEAR.net.v = GEAR_BUY_SECS; GEAR.net.at = performance.now();
+    }
     gearShopRender();
     gearShopBtnSync();
     /* 和房主端同一条规矩：买得起才自动弹，买不起就只亮购物车入口 */
@@ -9714,6 +9724,8 @@ function gearPriceOf(slot, id){
 function gearBeginBuy(secs){
   GEAR.phase = 'buy';
   GEAR._buyHintShown = 0;
+  GEAR._tickN = 0;            /* 倒计时滴答从这一局的第一个整数秒重新数 */
+  GEAR._tickDone = {};
   GEAR.total = secs || GEAR_BUY_SECS;
   GEAR.left = GEAR.total;
   GEAR.frozen = true;
@@ -9748,6 +9760,7 @@ function gearEndBuy(){
   GEAR.phase = 'fight';
   GEAR.frozen = false;
   gearShopOpen(false); gearShopBtnSync();
+  sfxBuyGo();
   gearClockRender();
   /* 房主宣布开打：客端只认这条消息，不认自己的本地数字 */
   if(mode === 'net' && NET.role === 'host') netSend({ t:'ggo', n:GEAR.rounds });
@@ -9797,6 +9810,31 @@ function gearClockRender(){
     var cv = $('clockVal');
     if(cv && GEAR.on) cv.textContent = '购 买 ' + Math.max(0, Math.ceil(GEAR.left)) + 's';
   }
+  /* 倒计时滴答：整数秒变一次响一声，最后 3 秒更尖更响，1 秒再补一记高八度。
+     放在这里而不是 gearTick：客端不自己累加时间、只在收到 gt 时重画，
+     两端都走这个函数，单机与联机的节拍就自然一致。 */
+  if(GEAR.on && GEAR.phase === 'buy' && G && !G.over){
+    var tn = Math.max(0, Math.ceil(GEAR.left));
+    GEAR._tickDone = GEAR._tickDone || {};
+    if(tn > 0 && !GEAR._tickDone[tn]){       /* 同一个秒数只响一次，秒数回跳也不重复叫 */
+      GEAR._tickDone[tn] = 1;
+      GEAR._tickN = tn;
+      sfxBuyTick(tn);
+    }
+  }
+}
+/* 购买倒计时：>3 秒轻滴答；3/2 秒变尖；1 秒加一记高八度 */
+function sfxBuyTick(n){
+  audioInit();
+  if(n > 3){ aTone(640, 0.055, 'triangle', 0.10, 600); }
+  else if(n > 1){ aTone(980, 0.075, 'square', 0.13, 940); aTone(1960, 0.05, 'sine', 0.05, 1900); }
+  else { aTone(1180, 0.09, 'square', 0.16, 1130); aTone(2360, 0.06, 'sine', 0.07, 2300); }
+}
+/* 购买结束、正式开打：一记上扬的号角 */
+function sfxBuyGo(){
+  audioInit();
+  aTone(330, 0.28, 'sawtooth', 0.18, 660, 0, 0, 0.18);
+  aTone(660, 0.22, 'triangle', 0.12, 990, 0.04);
 }
 function gearShopRender(){
   var box = $('gsBody'); if(!box) return;
@@ -12768,6 +12806,7 @@ window.__tank = {
   wy: function(y){ return wy(y); },
   get session(){ return SESSION; },
   get room(){ return ROOM; },
+  get sfx(){ return SFX; },      /* 调试：看音效上下文状态与播放计数 */
   /* 注意：下面（文件末尾）还有一个同名的 `net:` 门面对象，字面量里后写的会覆盖前面的，
      所以真实 NET 放在 netstate 上，别再叫 net，否则读到的永远是门面。 */
   get netstate(){ return NET; },
