@@ -879,7 +879,7 @@
 <div id="gearShop" class="hide">
   <div class="gswrap">
     <h2>购 买 装 备</h2>
-    <div class="gsline"><span>余额 <b id="gsMoney">800</b></span><span id="gsClock">10</span></div>
+    <div class="gsline"><span>余额 <b id="gsMoney">$800</b></span><span id="gsClock">10</span></div>
     <div id="gsBody"></div>
     <div class="gshint" id="gsHint">点装备只是挑，按「确 认 购 买」才扣钱</div>
     <div class="gsfoot"><div class="btn" id="gsClose">收 起</div><div class="btn" id="gsBuy">确 认 购 买</div><div class="btn" id="gsDone">开 打</div></div>
@@ -923,7 +923,7 @@
 <div id="fireHint">按住开火</div>
 <div id="tacBar" class="hide"></div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.37</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.38</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -2727,6 +2727,14 @@ function streakShow(t, n){
   el.classList.add('on');
   _streakAt = performance.now();
 }
+/* 击杀奖励飘字：连杀大字之外再补一个 +$300，让"打死人真的有钱"看得见。
+   画在 canvas 里（不在 HTML 层），这样自动跟随整页旋转，手机竖屏也不会跑位。 */
+function killPayPop(x, y, amt){
+  if(!G || !GEAR.on) return;
+  if(!G.pays) G.pays = [];
+  if(G.pays.length > 8) G.pays.shift();          /* 最多同时 8 个，连杀刷屏也不爆 */
+  G.pays.push({ x:x, y:y, amt:(amt | 0), life:1.35, max:1.35 });
+}
 /* 上扬音阶：双杀 2 音、三杀 3 音、四杀 4 音；5 杀及以上交给 unbelievable 原声。
    上一版听不见的两个真原因，一起修：
      1) 音量只有 0.16，比命中叮(0.2)还弱，又被总线上 -10dB/14:1 的压缩器压扁 → 直接提到 0.5 一档；
@@ -3025,7 +3033,7 @@ function renderBoard(){
     var moneyCell = '';
     if(GEAR.on){
       var mv = gearMoneyVisible(t) ? gearMoneyOfTank(t) : null;
-      moneyCell = '<span class="bm">' + (mv == null ? '—' : '<span class="bmu">¥</span>' + mv) + '</span>';
+      moneyCell = '<span class="bm">' + (mv == null ? '—' : '<span class="bmu">$</span>' + mv) + '</span>';
     }
     html += '<div class="bdrow' + (t.isLocal ? ' me' : '') + (t.alive ? '' : ' dead') + '">' +
       '<span class="brk">' + (i + 1) + '</span>' +
@@ -3136,14 +3144,17 @@ function damage(t, from, dmg, ig){
       /* 装备对战区：击杀挣钱（跨局结转） */
       if(GEAR.on){
         NET.dbgKill = { from:from, pid:_kn.pid, mode:mode, role:NET.role };
-        if(_kn.isLocal) GEAR.money = Math.min(GEAR_MONEY_MAX, (GEAR.money | 0) + GEAR_KILL_PAY);
+        if(_kn.isLocal){
+          GEAR.money = Math.min(GEAR_MONEY_MAX, (GEAR.money | 0) + GEAR_KILL_PAY);
+          killPayPop(t.x, t.y, GEAR_KILL_PAY);
+        }
         else if(mode === 'net' && NET.role === 'host' && _kn.pid && _kn.pid !== MYID){
           /* 客端的伤害判定在房主这边做，所以客端击杀挣的钱只能由房主记账并推送，
              不然客端一局到手 0 元，永远买不起第二档装备 */
           GEAR.net.cash = GEAR.net.cash || {};
           var _cn = Math.min(GEAR_MONEY_MAX, (GEAR.net.cash[_kn.pid] != null ? GEAR.net.cash[_kn.pid] : 800) + GEAR_KILL_PAY);
           GEAR.net.cash[_kn.pid] = _cn;
-          netSend({ t:'gk', to:_kn.pid, m:_cn });
+          netSend({ t:'gk', to:_kn.pid, m:_cn, a:GEAR_KILL_PAY });
         }
         else GEAR.ai[_kn.id] = (GEAR.ai[_kn.id] != null ? GEAR.ai[_kn.id] : 800) + GEAR_KILL_PAY;
       }
@@ -6592,6 +6603,13 @@ function onRoomMsg(text){
     /* 钱由房主权威：他那边判定了谁击杀、给谁加钱，我只负责显示和花 */
     if(GEAR.on && typeof m.m === 'number'){
       GEAR.money = Math.max(0, m.m | 0);
+      /* m.a 是房主给的"这次击杀奖励额"，带了就说明是我打死人挣的钱 —— 在我自己车上飘一下。
+         客端没有击杀目标的世界坐标，飘在自己车上方最稳。 */
+      if(m.a && G && !G.over){
+        var _pme = null;
+        for(var _pi2=0;_pi2<G.tanks.length;_pi2++) if(G.tanks[_pi2].isLocal) _pme = G.tanks[_pi2];
+        if(_pme) killPayPop(_pme.x, _pme.y, m.a);
+      }
       gearClockRender(); gearShopRender();
     }
     return;
@@ -7758,6 +7776,13 @@ function step(dt){
       if(G.rings[_ri].life <= 0) G.rings.splice(_ri,1);
     }
   }
+  /* 击杀奖励飘字（+$300）：自己往上飘 1.35 秒 */
+  if(G.pays){
+    for(var _pi=G.pays.length-1; _pi>=0; _pi--){
+      G.pays[_pi].life -= dt;
+      if(G.pays[_pi].life <= 0) G.pays.splice(_pi,1);
+    }
+  }
   /* 补给的生成/超时/拾取只在房主跑；客端等快照 */
   if(mode !== 'net' || NET.role === 'host') updatePickups(dt);
 }
@@ -8504,6 +8529,28 @@ function render(){
       ctx.beginPath();
       ctx.arc(wx(_rg.x), wy(_rg.y), Math.max(2, (0.14 + (1 - _ra) * 0.9) * s), 0, Math.PI * 2);
       ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /* 击杀奖励：目标点上方飘一个 +$300，给"挣钱"这件事一个即时反馈（连杀大字之外的补充） */
+  if(G.pays && G.pays.length){
+    for(var _qi=0;_qi<G.pays.length;_qi++){
+      var _qp = G.pays[_qi];
+      var _qa = Math.max(0, _qp.life / _qp.max);       // 1 → 0
+      var _qk = 1 - _qa;                               // 0 → 1
+      var _qx = wx(_qp.x), _qy = wy(_qp.y) - (0.9 + _qk * 1.9) * s;
+      ctx.globalAlpha = Math.min(1, _qa * 1.8);
+      ctx.font = '800 ' + Math.round(Math.max(14, s * 0.34)) + 'px system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'alphabetic';
+      ctx.lineWidth = Math.max(3, s * 0.075);
+      ctx.strokeStyle = 'rgba(2,8,14,.85)';
+      var _qtxt = '+$' + (_qp.amt | 0);
+      ctx.strokeText(_qtxt, _qx, _qy);
+      ctx.fillStyle = '#ffe066';
+      ctx.fillText(_qtxt, _qx, _qy);
+      ctx.textAlign = 'left';
     }
     ctx.globalAlpha = 1;
   }
@@ -9804,7 +9851,7 @@ function gearClockRender(){
     el.textContent = n;
     el.style.color = n <= 5 ? '#ff8b7a' : '#ffd76a';
   }
-  var mt = $('gsMoney'); if(mt) mt.textContent = GEAR.money | 0;
+  var mt = $('gsMoney'); if(mt) mt.textContent = '$' + (GEAR.money | 0);
   /* 购买阶段把顶部时钟借过来说清楚现在在干什么 */
   if(GEAR.phase === 'buy'){
     var cv = $('clockVal');
@@ -9848,7 +9895,7 @@ function gearShopRender(){
       var cost = it.price | 0;
       var isPend = (!on && GEAR.pending && GEAR.pending[slot] === it.id);
       var poor = (!on && !isPend && cost > GEAR.money);
-      var tag = on ? '已装' : (isPend ? ('待购 ¥' + cost) : (cost <= 0 ? '免 费' : ('¥' + cost)));
+      var tag = on ? '已装' : (isPend ? ('待购 $' + cost) : (cost <= 0 ? '免 费' : ('$' + cost)));
       html += '<div class="gsi' + (on ? ' on' : '') + (isPend ? ' pend' : '') + (poor ? ' no' : '') + '" data-slot="' + slot + '" data-id="' + it.id + '">'
            +    '<div class="n">' + it.nm + '<em>' + tag + '</em></div>'
            +    '<div class="d">' + it.d + '</div>'
@@ -9857,7 +9904,7 @@ function gearShopRender(){
     html += '</div></div>';
   }
   box.innerHTML = html;
-  var mt = $('gsMoney'); if(mt) mt.textContent = GEAR.money | 0;
+  var mt = $('gsMoney'); if(mt) mt.textContent = '$' + (GEAR.money | 0);
   /* 过了购买时间：面板还能开（看余额、看自己装了什么），但整块转只读 */
   var shop = $('gearShop'), locked = (GEAR.phase !== 'buy');
   if(shop) shop.classList.toggle('lock', locked);
@@ -9889,7 +9936,7 @@ function gearBuyBtnSync(){
   var tot = gearPendingTotal();
   var canBuy = (GEAR.phase === 'buy');
   b.textContent = !canBuy ? '购 买 时 间 已 过'
-                : (tot > 0 ? ('确 认 购 买 ¥' + tot) : '确 认 购 买');
+                : (tot > 0 ? ('确 认 购 买 $' + tot) : '确 认 购 买');
   b.classList.toggle('dis', !canBuy || tot <= 0 || tot > GEAR.money);
   /* 只读态下右侧那个"开打"没意义了（左边已经有「收 起」），直接收掉；秒数也不再显示 0 */
   var dn = $('gsDone');
