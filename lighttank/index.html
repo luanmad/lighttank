@@ -273,6 +273,10 @@
   #gearDlg .cfoot .btn{flex:1 1 0;min-width:0;margin:0;padding:11px 8px;font-size:14px;}
   #gearDlg .cfoot .btn.ghost{background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.22);color:#cfe3f2;}
   @media (max-width:560px){ #gearDlg .gdrow{flex-direction:column;} #gearDlg .gdb{padding:10px 8px;font-size:13px;} }
+  /* 机器人数量：直接复用菜单里的 .cntb / .cntrow / .cnthd 视觉 */
+  #gearDlg .gcnt{display:flex;flex-direction:column;gap:5px;align-items:center;margin-top:11px;}
+  #gearDlg .gcnt.hide{display:none;}
+  #gearDlg .gcnt .cntb{width:34px;height:28px;line-height:28px;font-size:14px;border-radius:9px;}
   /* iPhone 全屏指南 */
   #iosGuide .bdwrap{max-width:360px;text-align:left;}
   #iosGuide .gstep{display:flex;gap:9px;align-items:flex-start;margin:9px 0;font-size:12.5px;line-height:1.55;color:#cfe3f2;}
@@ -895,7 +899,7 @@
 <div id="fireHint">按住开火</div>
 <div id="tacBar" class="hide"></div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.22</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.23</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -9723,6 +9727,28 @@ if($('gearToggle')) $('gearToggle').addEventListener('click', function(){
    两种模式共用同一套经济：一人一条命、阵营清空就开下一局、钱跨局结转。
    两队模式下队友也按自己的钱买装备（gearBotLoadout），打钱打得多的一队自然更硬。 */
 var GEAR_GM = 'ffa';                    /* 对话框里选中的模式，默认混战 */
+/* 局面里的机器人数量（写在对话框里，各模式分开记）：ffa=对手数，team=队友数/敌人数 */
+var GEAR_BOT = { ffa: 4, mate: 2, foe: 3 };
+function gearCntClamp(){
+  GEAR_BOT.ffa  = Math.max(1, Math.min(9, GEAR_BOT.ffa | 0));
+  GEAR_BOT.mate = Math.max(0, Math.min(4, GEAR_BOT.mate | 0));
+  GEAR_BOT.foe  = Math.max(1, Math.min(9, GEAR_BOT.foe | 0));
+  if(GEAR_BOT.mate + GEAR_BOT.foe > 9) GEAR_BOT.foe = Math.max(1, 9 - GEAR_BOT.mate);
+}
+/* 把 GEAR_BOT 的高亮和显隐刷到弹窗上（弹窗结构在脚本后面才有，调用方保证已存在） */
+function gearCntSync(){
+  var f = $('gearBotBox'), t = $('gearTeamBox'), r, bs, i;
+  if(f) f.classList.toggle('hide', GEAR_GM === 'team');
+  if(t) t.classList.toggle('hide', GEAR_GM !== 'team');
+  var map = [['gearCntRow','ffa'], ['gearMateRow','mate'], ['gearFoeRow','foe']];
+  for(i=0;i<map.length;i++){
+    r = $(map[i][0]); if(!r) continue;
+    bs = r.querySelectorAll('.cntb');
+    for(var j=0;j<bs.length;j++){
+      bs[j].classList.toggle('on', (parseInt(bs[j].getAttribute('data-n'), 10) | 0) === (GEAR_BOT[map[i][1]] | 0));
+    }
+  }
+}
 function gearDlgOpen(){
   sfxTap();
   var d = $('gearDlg');
@@ -9736,8 +9762,23 @@ function gearDlgOpen(){
     GEAR_GM = (el.getAttribute('data-m') === 'team') ? 'team' : 'ffa';
     var bs = this.querySelectorAll('.gdb');
     for(var i=0;i<bs.length;i++) bs[i].classList.toggle('on', bs[i] === el);
+    gearCntSync();
     sfxTap();
   };
+  /* 数量行：点一下就改，顺便夹紧上下限（队伍模式两边加起来最多 9 个机器人） */
+  var rows = [['gearCntRow','ffa'], ['gearMateRow','mate'], ['gearFoeRow','foe']];
+  for(var ri=0; ri<rows.length; ri++){
+    (function(id, key){
+      var r = $(id); if(!r) return;
+      r.onclick = function(e){
+        var el2 = e.target;
+        while(el2 && el2 !== this && !(el2.classList && el2.classList.contains('cntb'))) el2 = el2.parentNode;
+        if(!el2 || el2 === this) return;
+        GEAR_BOT[key] = parseInt(el2.getAttribute('data-n'), 10) || 0;
+        gearCntClamp(); gearCntSync(); sfxTap();
+      };
+    })(rows[ri][0], rows[ri][1]);
+  }
   var go = $('gearDlgGo');   if(go)   go.onclick   = function(){ gearDlgClose(); gearEnter(GEAR_GM); };
   var cc = $('gearDlgCancel'); if(cc) cc.onclick   = function(){ sfxTap(); gearDlgClose(); };
   d.onclick = function(e){ if(e.target === this) gearDlgClose(); };
@@ -9746,6 +9787,7 @@ function gearDlgOpen(){
     var bs2 = row.querySelectorAll('.gdb');
     for(var i=0;i<bs2.length;i++) bs2[i].classList.toggle('on', bs2[i].getAttribute('data-m') === GEAR_GM);
   }
+  gearCntClamp(); gearCntSync();
   d.classList.remove('hide');
 }
 function gearDlgClose(){ var d = $('gearDlg'); if(d) d.classList.add('hide'); }
@@ -9758,14 +9800,15 @@ function gearEnter(gm){
   GEAR.ai = {};
   GEAR.rounds = 0;
   gameMode = (gm === 'team') ? 'team' : 'ffa';
+  gearCntClamp();
   if(gameMode === 'team'){
     /* 两队：一人一条命，一队被打空就结算本局、自动开下一局接着买。
-       一两个人打装备经济没意义，所以默认抬到 3 对 3，人数仍受总 10 辆的上限约束 */
-    mateCount = Math.max(2, Math.min(4, mateCount | 0));
-    foeCount  = Math.max(3, Math.min(9 - mateCount, foeCount | 0));   /* 默认 3 打 3 */
+       人数按弹窗里选的（队友 0~4、敌人 1~9，两边加起来不超过 9 个机器人） */
+    mateCount = GEAR_BOT.mate;
+    foeCount  = GEAR_BOT.foe;
   } else {
-    /* 一两个人打装备经济没意义，至少 4 个对手才看得出"谁在攒钱谁在裸奔" */
-    botCount = Math.max(4, Math.min(9, botCount | 0));
+    /* 混战：人数按弹窗里选的（1~9） */
+    botCount = GEAR_BOT.ffa;
   }
   mode = 'bot';
   fsAuto();
@@ -12542,6 +12585,27 @@ window.__tank = {
     <div class="gdrow" id="gearDlgRow">
       <div class="gdb on" data-m="ffa">自由混战<div class="gdsub">各自为战 · 4~9 个对手</div></div>
       <div class="gdb" data-m="team">两队对战<div class="gdsub">蓝队 vs 红队 · 默认 3 对 3</div></div>
+    </div>
+    <div class="gcnt" id="gearBotBox">
+      <div class="cnthd">对手数量（1~9，含你共 10 辆）</div>
+      <div class="cntrow" id="gearCntRow">
+        <div class="cntb" data-n="1">1</div><div class="cntb" data-n="2">2</div><div class="cntb" data-n="3">3</div>
+        <div class="cntb" data-n="4">4</div><div class="cntb" data-n="5">5</div><div class="cntb" data-n="6">6</div>
+        <div class="cntb" data-n="7">7</div><div class="cntb" data-n="8">8</div><div class="cntb" data-n="9">9</div>
+      </div>
+    </div>
+    <div class="gcnt hide" id="gearTeamBox">
+      <div class="cnthd">队友（不含你，0~4）</div>
+      <div class="cntrow" id="gearMateRow">
+        <div class="cntb" data-n="0">0</div><div class="cntb" data-n="1">1</div><div class="cntb" data-n="2">2</div>
+        <div class="cntb" data-n="3">3</div><div class="cntb" data-n="4">4</div>
+      </div>
+      <div class="cnthd">敌人（1~9，含你和队友不超过 10 辆）</div>
+      <div class="cntrow" id="gearFoeRow">
+        <div class="cntb" data-n="1">1</div><div class="cntb" data-n="2">2</div><div class="cntb" data-n="3">3</div>
+        <div class="cntb" data-n="4">4</div><div class="cntb" data-n="5">5</div><div class="cntb" data-n="6">6</div>
+        <div class="cntb" data-n="7">7</div><div class="cntb" data-n="8">8</div><div class="cntb" data-n="9">9</div>
+      </div>
     </div>
     <div class="cfoot">
       <div class="btn ghost" id="gearDlgCancel">取消</div>
