@@ -903,7 +903,7 @@
 <div id="fireHint">按住开火</div>
 <div id="tacBar" class="hide"></div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.27</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.28</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -9521,7 +9521,19 @@ function gearBotLoadout(t){
   }
   return lo;
 }
-/* 新局：给本地 + 所有 AI 装好装备，然后进 15 秒购买窗口 */
+/* 每场比赛（进装备局 / 建装备房 / 进装备房）都从 GEAR_START_MONEY 开始：
+   上一场剩下的钱不带过来，联机也不能把上一间的账带进新房间 */
+var GEAR_START_MONEY = 800;
+function gearResetWallet(){
+  GEAR.money = GEAR_START_MONEY;
+  GEAR.spent = { gun:0, arm:0 };
+  GEAR.net.cash = {};
+  GEAR.ai = {};
+  GEAR.rounds = 0;
+  gearClockRender();
+}
+
+/* 新局：给本地 + 所有 AI 装好装备，然后进购买窗口 */
 function gearSetupRound(){
   if(!G) return;
   GEAR.rounds++;
@@ -9641,9 +9653,9 @@ function gearShopRender(){
     var arr = gearSlotItems(slot);
     for(var i=0;i<arr.length;i++){
       var it = arr[i], on = (GEAR.slots[slot] === it.id);
-      var cost = it.price - (GEAR.spent[slot] | 0);
+      var cost = it.price | 0;
       var poor = (!on && cost > GEAR.money);
-      var tag = on ? '已装' : (cost <= 0 ? ('退 ' + (-cost)) : ('¥' + cost));
+      var tag = on ? '已装' : (cost <= 0 ? '免 费' : ('¥' + cost));
       html += '<div class="gsi' + (on ? ' on' : '') + (poor ? ' no' : '') + '" data-slot="' + slot + '" data-id="' + it.id + '">'
            +    '<div class="n">' + it.nm + '<em>' + tag + '</em></div>'
            +    '<div class="d">' + it.d + '</div>'
@@ -9658,10 +9670,12 @@ function gearBuy(slot, id){
   if(GEAR.phase !== 'buy'){ gearToast('购 买 时 间 已 过'); return; }
   var it = gearFind(slot, id); if(!it) return;
   if(GEAR.slots[slot] === id) return;
-  var cost = it.price - (GEAR.spent[slot] | 0);
+  /* 每种装备都是全价买，换装不退差价：从便宜换成贵的只补差额会让人钻空子反复换，
+     现在一律按标价扣（原来已花的那份不退） */
+  var cost = it.price | 0;
   if(cost > GEAR.money){ gearToast('钱 不 够'); return; }
   GEAR.money -= cost;
-  GEAR.spent[slot] = it.price;
+  GEAR.spent[slot] = (GEAR.spent[slot] | 0) + cost;
   GEAR.slots[slot] = id;
   gearApplyAll(); sfxTap();
   gearShopRender();
@@ -9822,7 +9836,7 @@ function gearDlgClose(){ var d = $('gearDlg'); if(d) d.classList.add('hide'); }
 function gearEnter(gm){
   sfxTap();
   GEAR.on = 1;
-  GEAR.money = Math.min(GEAR_MONEY_MAX, (GEAR.money | 0) || 800);
+  gearResetWallet();
   GEAR.slots = { gun:'std', arm:'std' };
   GEAR.spent = { gun:0, arm:0 };
   GEAR.ai = {};
@@ -9855,6 +9869,7 @@ function gearNetHost(gm){
   LOBCFG.mode = (gm === 'team') ? 'team' : 'ffa';
   LOBCFG.needCode = true;
   ROOM.gear = 1;                        /* 必须先置好再建房：lobbyCreate 之后接入的客端读的就是它 */
+  gearResetWallet();                    /* 新房间＝新的一场，钱从 800 起 */
   try{ sessionReset(); }catch(e){}
   lobbyCreate();
   /* 房间页是 lobbyCreate 里延时拉起来的，等它出来再把开关文案刷对 */
@@ -9867,6 +9882,7 @@ function gearNetJoin(){
     var code = String(c || '').replace(/\D/g, '').slice(0, 4);
     if(code.length !== 4){ toast('房间号是 4 位数字'); return; }
     LOBCFG.side = side | 0;
+    gearResetWallet();                  /* 进别人房间＝新的一场，钱从 800 起（房主 gk 会再对齐一次） */
     GEAR_NET_JOIN = 1;
     lobbyEnter();
     setTimeout(function(){ lobbyJoin(code); }, 240);
