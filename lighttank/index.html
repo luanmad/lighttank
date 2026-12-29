@@ -318,6 +318,8 @@
   .tg.cb{color:#ffab8c;background:rgba(255,122,61,.16);border:1px solid rgba(255,122,61,.52);}
   .kf .tg{font-size:8.5px;padding:2px 3.5px;border-radius:4px;}
   /* 战绩榜 */
+  /* 装备对战区要多一列余额，面板整体加宽一点，免得表头挤成两行 */
+  #board.gearon .bdwrap{width:min(632px,94vw);}
   #board .bdwrap{width:min(560px,92vw);max-height:78%;overflow:auto;border-radius:14px;
     background:rgba(9,16,24,.95);border:1px solid rgba(255,255,255,.1);padding:14px 16px;}
   #board h2{margin:0 0 10px;font-size:15px;letter-spacing:2px;color:#9fb8ce;font-weight:600;}
@@ -335,6 +337,10 @@
   .bdrow .bn{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#e2eefa;}
   .bdrow .bs{width:52px;text-align:right;color:#8fb0c8;font-variant-numeric:tabular-nums;}
   .bdrow .bk{color:#ffd166;font-weight:600;width:44px;text-align:right;}
+  .bdrow .bm{width:68px;text-align:right;color:#8dffb4;font-weight:600;font-variant-numeric:tabular-nums;}
+  .bdrow .bm .bmu{font-size:10px;color:#5f8f79;margin-right:2px;}
+  .bdrow.dead .bm{color:#79b79f;}
+  .bdhd .bm{width:68px;text-align:right;}
   .bdtabs{display:flex;gap:6px;margin:0 0 9px;}
   .bdt{flex:1;text-align:center;font-size:11.5px;padding:5px 0;border-radius:8px;cursor:pointer;
     color:#8fa9bf;background:rgba(255,255,255,.05);border:1px solid rgba(120,180,220,.18);}
@@ -858,7 +864,7 @@
       <div class="bdt" data-tab="a">蓝队</div>
       <div class="bdt" data-tab="b">红队</div>
     </div>
-    <div class="bdhd"><span class="brk" style="width:15px;flex:0 0 auto;text-align:right">#</span><span class="sw" style="width:24px;height:24px;visibility:hidden"></span><span class="bn">玩家</span><span class="bk">累计击杀</span><span class="bs">累计死亡</span></div>
+    <div class="bdhd"><span class="brk" style="width:15px;flex:0 0 auto;text-align:right">#</span><span class="sw" style="width:24px;height:24px;visibility:hidden"></span><span class="bn">玩家</span><span class="bk" id="bdKillHd">累计击杀</span><span class="bs" id="bdDeathHd">累计死亡</span><span class="bm" id="bdMoneyHd" style="display:none">余 额</span></div>
     <div id="boardBody"></div>
     <div class="sub" style="margin-top:10px;font-size:11px">点空白处 / TAB / 📊 关闭</div>
   </div>
@@ -913,7 +919,7 @@
 <div id="fireHint">按住开火</div>
 <div id="tacBar" class="hide"></div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.31</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.32</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -2932,6 +2938,46 @@ function boardRowOf(t){
   };
 }
 var BOARD_TAB = 'all';                  // all | a(蓝) | b(红)
+
+/* 装备对战区：战绩榜上那一列的余额。
+   自己 → GEAR.money；房主侧别人 → GEAR.net.cash[pid] / 机器人 GEAR.ai[id]；
+   客端别人 → 房主随快照下发的 GEAR.net.map（客端本地算不出别人的账）。 */
+function gearMoneyOfTank(t){
+  if(!t) return null;
+  if(t.isLocal) return GEAR.money | 0;
+  if(mode === 'net' && NET.role !== 'host'){
+    var mm = GEAR.net.map;
+    var key = t.pid || t.name;
+    if(mm && key != null && mm[key] != null) return mm[key] | 0;
+    return null;
+  }
+  if(t.bot) return (GEAR.ai[t.id] != null) ? (GEAR.ai[t.id] | 0) : null;
+  if(mode === 'net' && t.pid){ return (GEAR.net.cash && GEAR.net.cash[t.pid] != null) ? (GEAR.net.cash[t.pid] | 0) : 800; }
+  return null;
+}
+/* 房主组一份全房余额表：键用 pid，机器人用名字（客端拿到的 pid 是房主编的，名字两端一致） */
+function gearMoneyMap(){
+  var m = {}, i;
+  if(!G || !G.tanks) return m;
+  for(i=0;i<G.tanks.length;i++){
+    var t = G.tanks[i], k = t.pid || t.name;
+    var v = gearMoneyOfTank(t);
+    if(k != null && v != null) m[k] = v;
+  }
+  return m;
+}
+/* 两队对战只看得到队友的余额（CS 里你也看不到敌人的钱），自由混战全亮 */
+function gearMoneyVisible(t){
+  if(!GEAR.on || !t) return false;
+  if(t.isLocal) return true;
+  if(gameMode === 'team'){
+    var me = null, i;
+    for(i=0;i<G.tanks.length;i++) if(G.tanks[i].isLocal){ me = G.tanks[i]; break; }
+    if(!me) return false;
+    return (t.team === 1 ? 1 : 0) === (me.team === 1 ? 1 : 0);
+  }
+  return true;
+}
 function renderBoard(){
   var body = document.getElementById('boardBody');
   if(!body || !G) return;
@@ -2956,6 +3002,14 @@ function renderBoard(){
     var teamMode = (gameMode === 'team');
     for(i=0;i<bs.length;i++) if(bs[i].getAttribute('data-tab') !== 'all') bs[i].style.display = teamMode ? '' : 'none';
   }
+  var _mh = document.getElementById('bdMoneyHd');
+  if(_mh) _mh.style.display = GEAR.on ? '' : 'none';
+  var _bd = document.getElementById('board');
+  if(_bd) _bd.classList.toggle('gearon', !!GEAR.on);
+  /* 装备局的榜要多塞一列钱，表头换成短词，别挤成两行 */
+  var _kh = document.getElementById('bdKillHd'), _dh = document.getElementById('bdDeathHd');
+  if(_kh) _kh.textContent = GEAR.on ? '击杀' : '累计击杀';
+  if(_dh) _dh.textContent = GEAR.on ? '死亡' : '累计死亡';
   var html = '';
   for(i=0;i<arr.length;i++){
     var r = arr[i], t = r.t;
@@ -2964,12 +3018,18 @@ function renderBoard(){
       tmTag = '<span class="tg ' + (t.team === 1 ? 'cb' : 'ca') + '">' + (t.team === 1 ? '红' : '蓝') + '</span>';
     }
     var meTag = t.isLocal ? '<span class="kme">（我）</span>' : '';
+    var moneyCell = '';
+    if(GEAR.on){
+      var mv = gearMoneyVisible(t) ? gearMoneyOfTank(t) : null;
+      moneyCell = '<span class="bm">' + (mv == null ? '—' : '<span class="bmu">¥</span>' + mv) + '</span>';
+    }
     html += '<div class="bdrow' + (t.isLocal ? ' me' : '') + (t.alive ? '' : ' dead') + '">' +
       '<span class="brk">' + (i + 1) + '</span>' +
       tankIcon(t.color, 24) +
       '<span class="bn">' + esc(tName(t)) + meTag + tmTag + (t.alive ? '' : ' <span style="color:#ff8a7a;font-size:10px">阵亡</span>') + '</span>' +
       '<span class="bk">' + r.kills + '</span>' +
-      '<span class="bs">' + r.deaths + '</span></div>';
+      '<span class="bs">' + r.deaths + '</span>' +
+      moneyCell + '</div>';
   }
   body.innerHTML = html;
   var tt = document.getElementById('boardTitle');
@@ -6923,6 +6983,11 @@ function netHostTick(dt){
   NET._snapSentAt = _nowS;
   var o = buildSnap(true);
   NET.mapDirty = [];
+  /* 装备对战区：余额跟着快照走（每 600ms 一次就够榜单刷新），客端不自己瞎猜别人的钱 */
+  if(GEAR.on && (!NET._gmvAt || _nowS - NET._gmvAt > 600)){
+    NET._gmvAt = _nowS;
+    o.gmv = gearMoneyMap();
+  }
   netSend(o);
 }
 
@@ -6948,6 +7013,7 @@ function netHostFinal(){
 /* ---- 加入方：收快照 ---- */
 function applySnapshot(o){
   if(!G) return;
+  if(o.gmv){ GEAR.net.map = o.gmv; }
   /* P2P 与中继可能同时送来同一帧：房主那边只要还有一个人没直连，就会两条路都发一份。
      同一 sq 只认第一次 —— 重复应用会让"快照到达间隔"统计失真，也可能把画面往回拽。 */
   if(o.sq){
