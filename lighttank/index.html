@@ -255,6 +255,24 @@
   #codeDlg .cside .lab{font-size:11.5px;color:#8fb0c9;margin-bottom:6px;}
   #codeDlg .cside .srow{display:flex;gap:8px;}
   #codeDlg .cfoot .btn{flex:1 1 0;min-width:0;margin:0;padding:11px 8px;font-size:14px;}
+  /* 装备对战区：开局选模式（自由混战 / 两队对战） */
+  #gearDlg{z-index:60;}
+  #gearDlg .bdwrap{width:min(470px,92vw);text-align:center;pointer-events:auto;
+    background:rgba(9,16,24,.96);border-radius:16px;border:1px solid rgba(120,180,220,.30);
+    box-shadow:0 12px 30px rgba(0,0,0,.6);padding:16px 16px 13px;max-height:calc(100% - 12px);overflow-y:auto;}
+  #gearDlg h2{margin:0 0 6px;font-size:17px;letter-spacing:2px;color:#cfe3f2;font-weight:600;}
+  #gearDlg .csub{font-size:11.5px;color:#8fb0c9;margin:0 0 14px;line-height:1.5;}
+  #gearDlg .gdrow{display:flex;gap:10px;}
+  #gearDlg .gdb{flex:1 1 0;min-width:0;cursor:pointer;border:1px solid rgba(120,160,200,.30);
+    background:rgba(16,28,42,.74);border-radius:11px;padding:13px 8px;color:#dbe9f6;font-size:14px;
+    letter-spacing:1px;transition:.15s;user-select:none;}
+  #gearDlg .gdb .gdsub{font-size:11px;color:#8fb0c9;margin-top:6px;line-height:1.45;letter-spacing:0;}
+  #gearDlg .gdb.on{border-color:rgba(120,255,190,.62);background:rgba(28,66,52,.84);color:#eafff6;}
+  #gearDlg .gdb.on .gdsub{color:#a8e6c6;}
+  #gearDlg .cfoot{display:flex;gap:10px;margin-top:14px;}
+  #gearDlg .cfoot .btn{flex:1 1 0;min-width:0;margin:0;padding:11px 8px;font-size:14px;}
+  #gearDlg .cfoot .btn.ghost{background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.22);color:#cfe3f2;}
+  @media (max-width:560px){ #gearDlg .gdrow{flex-direction:column;} #gearDlg .gdb{padding:10px 8px;font-size:13px;} }
   /* iPhone 全屏指南 */
   #iosGuide .bdwrap{max-width:360px;text-align:left;}
   #iosGuide .gstep{display:flex;gap:9px;align-items:flex-start;margin:9px 0;font-size:12.5px;line-height:1.55;color:#cfe3f2;}
@@ -877,7 +895,7 @@
 <div id="fireHint">按住开火</div>
 <div id="tacBar" class="hide"></div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.21</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.22</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -9701,7 +9719,37 @@ if($('gearToggle')) $('gearToggle').addEventListener('click', function(){
 });
 
 /* 入口：装备对战区（单机：你 + AI，两边都买） */
-function gearEnter(){
+/* ===== 装备对战区：开局先选打哪种（自由混战 / 两队对战） =====
+   两种模式共用同一套经济：一人一条命、阵营清空就开下一局、钱跨局结转。
+   两队模式下队友也按自己的钱买装备（gearBotLoadout），打钱打得多的一队自然更硬。 */
+var GEAR_GM = 'ffa';                    /* 对话框里选中的模式，默认混战 */
+function gearDlgOpen(){
+  sfxTap();
+  var d = $('gearDlg');
+  if(!d) return;
+  /* 弹窗结构在脚本后面才出现（主脚本在 body 顶部），所以绑事件放到打开这一刻做一次 */
+  var row = $('gearDlgRow');
+  if(row) row.onclick = function(e){
+    var el = e.target;
+    while(el && el !== this && !(el.classList && el.classList.contains('gdb'))) el = el.parentNode;
+    if(!el || el === this) return;
+    GEAR_GM = (el.getAttribute('data-m') === 'team') ? 'team' : 'ffa';
+    var bs = this.querySelectorAll('.gdb');
+    for(var i=0;i<bs.length;i++) bs[i].classList.toggle('on', bs[i] === el);
+    sfxTap();
+  };
+  var go = $('gearDlgGo');   if(go)   go.onclick   = function(){ gearDlgClose(); gearEnter(GEAR_GM); };
+  var cc = $('gearDlgCancel'); if(cc) cc.onclick   = function(){ sfxTap(); gearDlgClose(); };
+  d.onclick = function(e){ if(e.target === this) gearDlgClose(); };
+  /* 每次打开都按上次选的重置一遍高亮 */
+  if(row){
+    var bs2 = row.querySelectorAll('.gdb');
+    for(var i=0;i<bs2.length;i++) bs2[i].classList.toggle('on', bs2[i].getAttribute('data-m') === GEAR_GM);
+  }
+  d.classList.remove('hide');
+}
+function gearDlgClose(){ var d = $('gearDlg'); if(d) d.classList.add('hide'); }
+function gearEnter(gm){
   sfxTap();
   GEAR.on = 1;
   GEAR.money = Math.min(GEAR_MONEY_MAX, (GEAR.money | 0) || 800);
@@ -9709,9 +9757,16 @@ function gearEnter(){
   GEAR.spent = { gun:0, arm:0 };
   GEAR.ai = {};
   GEAR.rounds = 0;
-  gameMode = 'ffa';                     /* 混战：一人一条命，死了就等下一局 */
-  /* 一两个人打装备经济没意义，至少 4 个对手才看得出"谁在攒钱谁在裸奔" */
-  botCount = Math.max(4, Math.min(9, botCount | 0));
+  gameMode = (gm === 'team') ? 'team' : 'ffa';
+  if(gameMode === 'team'){
+    /* 两队：一人一条命，一队被打空就结算本局、自动开下一局接着买。
+       一两个人打装备经济没意义，所以默认抬到 3 对 3，人数仍受总 10 辆的上限约束 */
+    mateCount = Math.max(2, Math.min(4, mateCount | 0));
+    foeCount  = Math.max(3, Math.min(9 - mateCount, foeCount | 0));   /* 默认 3 打 3 */
+  } else {
+    /* 一两个人打装备经济没意义，至少 4 个对手才看得出"谁在攒钱谁在裸奔" */
+    botCount = Math.max(4, Math.min(9, botCount | 0));
+  }
   mode = 'bot';
   fsAuto();
   hide('menu');
@@ -11007,7 +11062,7 @@ if($('btnCampaign')){
   if(!CAMP_ENTRY_SHOW) $('btnCampaign').style.display = 'none';
   $('btnCampaign').addEventListener('click', function(){ campaignEnter(); });
 }
-if($('btnGear')) $('btnGear').addEventListener('click', function(){ gearEnter(); });
+if($('btnGear')) $('btnGear').addEventListener('click', function(){ gearDlgOpen(); });
 if($('campBack')) $('campBack').addEventListener('click', function(){ sfxTap(); campaignExit(); });
 if($('campLvList')) $('campLvList').addEventListener('click', function(e){
   var el = e.target.closest('.campLv'); if(!el) return;
@@ -12475,6 +12530,22 @@ window.__tank = {
     <div class="cfoot">
       <div class="btn ghost" id="codeDlgCancel">取消</div>
       <div class="btn" id="codeDlgOk">进 去</div>
+    </div>
+  </div>
+</div>
+
+<!-- 装备对战区：进之前先选打哪种 -->
+<div class="overlay hide" id="gearDlg">
+  <div class="bdwrap">
+    <h2>装 备 对 战 区</h2>
+    <div class="csub">每局开局有 10 秒买装备，杀一辆车挣 300，钱跨局结转</div>
+    <div class="gdrow" id="gearDlgRow">
+      <div class="gdb on" data-m="ffa">自由混战<div class="gdsub">各自为战 · 4~9 个对手</div></div>
+      <div class="gdb" data-m="team">两队对战<div class="gdsub">蓝队 vs 红队 · 默认 3 对 3</div></div>
+    </div>
+    <div class="cfoot">
+      <div class="btn ghost" id="gearDlgCancel">取消</div>
+      <div class="btn" id="gearDlgGo">进 入</div>
     </div>
   </div>
 </div>
