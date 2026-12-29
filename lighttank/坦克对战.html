@@ -257,6 +257,10 @@
   #codeDlg .cfoot .btn{flex:1 1 0;min-width:0;margin:0;padding:11px 8px;font-size:14px;}
   /* 装备对战区：开局选模式（自由混战 / 两队对战） */
   #gearDlg{z-index:60;}
+  #gearDlg .gcodew{display:flex;align-items:center;justify-content:center;gap:10px;margin:12px 0 4px;font-size:13px;color:#9fb3c8;}
+  #gearDlg .cwsw{min-width:62px;padding:5px 12px;border-radius:9px;border:1px solid rgba(140,190,230,.3);background:rgba(255,255,255,.06);color:#cfe0f2;text-align:center;cursor:pointer;user-select:none;}
+  #gearDlg .cwsw.on{background:rgba(28,66,52,.84);border-color:rgba(120,255,190,.62);color:#9dffcc;}
+  #gearDlg .cwnote{opacity:.72;}
   #gearDlg .bdwrap{width:min(470px,92vw);text-align:center;pointer-events:auto;
     background:rgba(9,16,24,.96);border-radius:16px;border:1px solid rgba(120,180,220,.30);
     box-shadow:0 12px 30px rgba(0,0,0,.6);padding:16px 16px 13px;max-height:calc(100% - 12px);overflow-y:auto;}
@@ -903,7 +907,7 @@
 <div id="fireHint">按住开火</div>
 <div id="tacBar" class="hide"></div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.28</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.29</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -9437,10 +9441,7 @@ var GEAR_ITEMS = [
   { slot:'arm', id:'light', nm:'轻量化',   price:900,  d:'移速 +12%·-1 血',
     hp:-1, spd:1.12 }
 ];
-var GEAR_MONEY_MAX = 6000, GEAR_KILL_PAY = 300;
-/* 局间结转封顶：第 2 局起，最多带这么多钱进本局，超出的作废。
-   不封顶的话打到第 4 局手里 2800+，一开局就能直接顶配，没有取舍。 */
-var GEAR_CARRY_MAX = 1600;
+var GEAR_MONEY_MAX = 5000, GEAR_KILL_PAY = 300;   /* 每场比赛最高 5000，钱可以跨局累到顶 */
 var GEAR_BUY_SECS = 10;           // 每局开局的整体购买窗口（房主权威，两端同一个数）
 var GEAR_GUN_IDS = ['std','twin','rapid','shot','snipe','ap','quad','heavy'];
 var GEAR_ARM_IDS = ['std','thick','light'];
@@ -9537,14 +9538,11 @@ function gearResetWallet(){
 function gearSetupRound(){
   if(!G) return;
   GEAR.rounds++;
-  /* 结转封顶（第 2 局起）：本地钱包、房主记的每个客端现金、AI 钱包一起夹到 GEAR_CARRY_MAX。
-     房主后面 push gk 用的就是这里夹过的数，所以客端开局看到的也是封顶后的钱。 */
-  if(GEAR.rounds > 1){
-    GEAR.money = Math.min(GEAR.money | 0, GEAR_CARRY_MAX);
-    var _ck;
-    if(GEAR.net.cash){ for(_ck in GEAR.net.cash){ if(GEAR.net.cash.hasOwnProperty(_ck)) GEAR.net.cash[_ck] = Math.min(GEAR.net.cash[_ck] | 0, GEAR_CARRY_MAX); } }
-    if(GEAR.ai){ for(_ck in GEAR.ai){ if(GEAR.ai.hasOwnProperty(_ck)) GEAR.ai[_ck] = Math.min(GEAR.ai[_ck] | 0, GEAR_CARRY_MAX); } }
-  }
+  /* 钱跨局全带走，只受每场 5000 上限约束（GEAR_MONEY_MAX），不再按局封顶 */
+  GEAR.money = Math.min(GEAR.money | 0, GEAR_MONEY_MAX);
+  var _ck;
+  if(GEAR.net.cash){ for(_ck in GEAR.net.cash){ if(GEAR.net.cash.hasOwnProperty(_ck)) GEAR.net.cash[_ck] = Math.min(GEAR.net.cash[_ck] | 0, GEAR_MONEY_MAX); } }
+  if(GEAR.ai){ for(_ck in GEAR.ai){ if(GEAR.ai.hasOwnProperty(_ck)) GEAR.ai[_ck] = Math.min(GEAR.ai[_ck] | 0, GEAR_MONEY_MAX); } }
   if(GEAR.rounds === 1) GEAR.money = Math.min(GEAR.money | 0 || 800, GEAR_MONEY_MAX);
   for(var i=0;i<G.tanks.length;i++){
     var t = G.tanks[i];
@@ -9830,9 +9828,17 @@ function gearDlgOpen(){
     for(var i=0;i<bs2.length;i++) bs2[i].classList.toggle('on', bs2[i].getAttribute('data-m') === GEAR_GM);
   }
   gearCntClamp(); gearCntSync();
+  var sw = $('gearCodeSw');
+  if(sw){ sw.onclick = function(){ GEAR_NEEDCODE = GEAR_NEEDCODE ? 0 : 1; sfxTap(); gearCodeSwSync(); }; }
+  gearCodeSwSync();
   d.classList.remove('hide');
 }
 function gearDlgClose(){ var d = $('gearDlg'); if(d) d.classList.add('hide'); }
+function gearCodeSwSync(){
+  var el = $('gearCodeSw'); if(!el) return;
+  el.textContent = GEAR_NEEDCODE ? '开' : '关';
+  el.classList.toggle('on', !!GEAR_NEEDCODE);
+}
 function gearEnter(gm){
   sfxTap();
   GEAR.on = 1;
@@ -9863,18 +9869,35 @@ function gearEnter(gm){
 /* ===== 装备对战区 · 联机 =====
    建房：按弹窗里选的模式开一间「装备对战已开」的房间（房间规则里 g=1，客端进房就知道要买装备）。
    加入：走和主菜单「输房间号加入」同一套流程；进房后如果房主没开装备，只提示一句，不强改别人的房。 */
+var GEAR_NEEDCODE = 1;                 /* 建房要不要房间号：默认要，可关（关掉后大厅直接进） */
 var GEAR_NET_JOIN = 0;                  /* 从装备区点了「输号加入」，进房后要检查一次房主有没有开装备 */
 function gearNetHost(gm){
   sfxTap();
   LOBCFG.mode = (gm === 'team') ? 'team' : 'ffa';
-  LOBCFG.needCode = true;
+  /* 弹窗里选的机器人数要带进房间，否则房间页会退回默认 3v3（用户报过「选了 4/5，房间页变 1:0」） */
+  gearCntClamp();                       /* 先按 0~4 / 1~9 夹一遍，避免把非法值带进房间 */
+  if(LOBCFG.mode === 'team'){
+    LOBCFG.botsA = GEAR_BOT.mate | 0;
+    LOBCFG.botsB = GEAR_BOT.foe  | 0;
+    LOBCFG.bots  = LOBCFG.botsA + LOBCFG.botsB;
+  } else {
+    LOBCFG.bots  = GEAR_BOT.ffa | 0;
+    LOBCFG.botsA = LOBCFG.bots; LOBCFG.botsB = 0;
+  }
+  if(!LOBCFG.cap || LOBCFG.cap < 10) LOBCFG.cap = 10;
+  /* 房间号开关：关掉后不设房间号，朋友在大厅点房间名直接进 */
+  LOBCFG.needCode = !!GEAR_NEEDCODE;
+  if(!LOBCFG.needCode) LOBCFG.code = '';
   ROOM.gear = 1;                        /* 必须先置好再建房：lobbyCreate 之后接入的客端读的就是它 */
   gearResetWallet();                    /* 新房间＝新的一场，钱从 800 起 */
   try{ sessionReset(); }catch(e){}
   lobbyCreate();
   /* 房间页是 lobbyCreate 里延时拉起来的，等它出来再把开关文案刷对 */
   setTimeout(function(){ try{ gearToggleSync(); }catch(e){} }, 1400);
-  setTimeout(function(){ toast('装备对战已开：把房间号发给朋友'); }, 1600);
+  setTimeout(function(){
+    toast(LOBCFG.needCode ? '装备对战已开：把房间号发给朋友'
+                           : '装备对战已开：房间号没设，朋友在大厅点房间名就能进');
+  }, 1600);
 }
 function gearNetJoin(){
   sfxTap();
@@ -12686,6 +12709,11 @@ window.__tank = {
         <div class="cntb" data-n="7">7</div><div class="cntb" data-n="8">8</div><div class="cntb" data-n="9">9</div>
       </div>
     </div>
+    </div>
+    <div class="gcodew">
+      <span class="cwlab">房 间 号</span>
+      <div class="cwsw on" id="gearCodeSw">开</div>
+      <span class="cwnote">关掉就不设房号，朋友在大厅点房间名直接进</span>
     </div>
     <div class="cfoot">
       <div class="btn ghost" id="gearDlgCancel">取消</div>
