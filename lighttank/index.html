@@ -919,7 +919,7 @@
 <div id="fireHint">按住开火</div>
 <div id="tacBar" class="hide"></div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.33</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.34</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -6841,7 +6841,12 @@ function onNetMsg(raw){
     if(_bad){ ROOM.matchList = ROOM.roster.slice(0, ROOM.cap || 10); }
     doRematch(false, m.sd >>> 0); return;
   }                       // 总时长还没到 → 接着开下一局
-  if(m.t === 'again' && mode === 'net'){ sessionReset(); doRematch(); return; }      // 总时长到点后开新一轮
+  if(m.t === 'again' && mode === 'net'){
+    /* 同一条 again（同一个种子）只认第一次：MQTT + P2P 两条通路都可能送到 */
+    if(m.sd && NET.lastAgainSd === m.sd) return;
+    if(m.sd) NET.lastAgainSd = m.sd;
+    sessionReset(); doRematch(false, m.sd >>> 0); return;
+  }
   if(m.s !== undefined){
     if(NET.role === 'guest') applySnapshot(m);
     return;
@@ -11615,9 +11620,13 @@ $('btnAgain').addEventListener('click', function(){
   cancelAutoNext();
   sessionReset();
   if(mode === 'net'){
-    netSend({ t:'again' });
+    /* 「再来一场」的出生点种子必须由房主算一次、随 again 下发（和 next 一样）。
+       以前这里不带 sd，两端各自拿自己的旧种子递推 → 种子一旦岔开，新一局车的位置、朝向全不一样，
+       买装备那个倒计时画面上就是"房主这边一个样、客端那边另一个样"。 */
+    var _asd = (((SPAWN_SEED || 1) * 1664525 + 1013904223) >>> 0);
+    netSend({ t:'again', sd:_asd });
     sfxTap();
-    setTimeout(function(){ doRematch(); }, 200);
+    setTimeout(function(){ doRematch(false, _asd); }, 200);
     return;
   }
   doRematch();
@@ -12443,6 +12452,17 @@ function uiFaceOpen(){
 function openPanel(){
   var pn = $('panel'), sh = $('pshade');
   if(!pn) return;
+  /* 装备对战区的购买面板挂在页面最上层（z-index 70），以前打开设置面板时会把面板下半截盖住，
+     和普通对战里"设置面板整块可见"的体验不一致（用户报：装备区的退出操作跟原来不一样）。
+     这里打开设置时先把购买面板收起，关设置再恢复，两边操作就一样了。 */
+  try{
+    var _gs = $('gearShop');
+    if(_gs && !_gs.classList.contains('hide')){
+      gearShopOpen(false);
+      GEAR.shopBack = 1;
+    }
+  }catch(e){}
+  pn.style.zIndex = GEAR.on ? '76' : '';
   if(uiFaceOpen()){
     if(pn.parentNode !== document.body) document.body.appendChild(pn);
     pn.classList.add('mode-ui');
@@ -12466,6 +12486,12 @@ function openPanel(){
 function closePanel(){
   var pn = $('panel'); if(pn) pn.classList.remove('show');
   var sh = $('pshade'); if(sh) sh.classList.remove('show');
+  try{
+    if(GEAR.shopBack){
+      GEAR.shopBack = 0;
+      if(GEAR.on && GEAR.phase === 'buy' && mode !== 'menu') gearShopOpen(true);
+    }
+  }catch(e){}
 }
 function togglePanel(){
   var pn = $('panel'); if(!pn) return;
@@ -12525,7 +12551,7 @@ function askQuitGame(){
           :          '回到主菜单，本局不算战绩';
   var wrap = document.createElement('div');
   wrap.id = 'quitAsk';
-  wrap.className = 'overlay'; wrap.style.zIndex = '60';
+  wrap.className = 'overlay'; wrap.style.zIndex = '90';
   wrap.innerHTML = '<div class="bdwrap" style="max-width:320px">'
     + '<h2 style="font-size:17px;letter-spacing:2px">退 出 游 戏 ？</h2>'
     + '<div class="sub" style="margin:8px 0 16px">' + sub + '</div>'
