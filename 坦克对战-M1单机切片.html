@@ -788,6 +788,9 @@
   #gsBuy{flex:1.5;background:linear-gradient(180deg,#3a7f52,#1e4a30);border:1px solid rgba(120,255,190,.45)}
   #gsBuy.dis{background:rgba(255,255,255,.06);border-color:rgba(140,190,230,.3);color:#8fa4b8}
   .gshint{font-size:11px;color:#8fb0c9;margin-top:2px}
+  /* 过了购买时间 / 钱不够：面板还能开，但整块是只读态，点卡片只给提示 */
+  #gearShop.lock .gsi{opacity:.42}
+  #gearShop.lock #gsBuy{opacity:.6}
   #gsDone{background:linear-gradient(180deg,#2f7cb8,#1b466b);border:1px solid rgba(120,200,255,.45)}
   #gsDone.wait{background:rgba(255,255,255,.07);border-color:rgba(140,190,230,.3);color:#9fb3c8}
   #gsClock{font-size:18px;letter-spacing:1px;color:#ffd76a;font-variant-numeric:tabular-nums}
@@ -878,7 +881,7 @@
     <h2>购 买 装 备</h2>
     <div class="gsline"><span>余额 <b id="gsMoney">800</b></span><span id="gsClock">10</span></div>
     <div id="gsBody"></div>
-    <div class="gshint">点装备只是挑，按「确 认 购 买」才扣钱</div>
+    <div class="gshint" id="gsHint">点装备只是挑，按「确 认 购 买」才扣钱</div>
     <div class="gsfoot"><div class="btn" id="gsClose">收 起</div><div class="btn" id="gsBuy">确 认 购 买</div><div class="btn" id="gsDone">开 打</div></div>
   </div>
 </div>
@@ -920,7 +923,7 @@
 <div id="fireHint">按住开火</div>
 <div id="tacBar" class="hide"></div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.35</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.36</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -7836,6 +7839,8 @@ function loop(ts){
   /* 兜底互斥：房间页（#net）只要还开着，装备购买面板 / 「购买 Ns」就一律不许留在屏幕上。
      任何路径（局间回房、中途有人进房、消息乱序）把两者叠到一起，下一帧就在这里拆开。 */
   if(GEAR.phase === 'buy' && !$('net').classList.contains('hide')) gearLeaveBuyUI();
+  /* 这一局结束：把商店与购物车入口一起收掉，别让它们挂在结算画面上 */
+  if(G && G.over && GEAR.on){ if($('gearShop') && !$('gearShop').classList.contains('hide')) gearShopOpen(false); gearShopBtnSync(); }
   var clockBox = document.getElementById('clockTop'), clockVal = document.getElementById('clockVal');
   if(clockBox && clockVal){
     var clockSub = clockBox.querySelector('i');
@@ -9693,8 +9698,10 @@ function gearSetupRound(){
   if(mode === 'net' && NET.role !== 'host'){
     GEAR.phase = 'buy'; GEAR.total = GEAR_BUY_SECS; GEAR.left = GEAR_BUY_SECS; GEAR.frozen = true;
     GEAR.net.lastSent = -1; GEAR.net.v = GEAR_BUY_SECS; GEAR.net.at = performance.now();
-    gearShopRender(); gearShopBtnSync();
-    if($('gearShop')) $('gearShop').classList.remove('hide');
+    gearShopRender();
+    gearShopBtnSync();
+    /* 和房主端同一条规矩：买得起才自动弹，买不起就只亮购物车入口 */
+    if(gearCanAffordAny()) gearShopOpen(true); else gearShopOpen(false);
     gearClockRender();
     return;
   }
@@ -9706,6 +9713,7 @@ function gearPriceOf(slot, id){
 }
 function gearBeginBuy(secs){
   GEAR.phase = 'buy';
+  GEAR._buyHintShown = 0;
   GEAR.total = secs || GEAR_BUY_SECS;
   GEAR.left = GEAR.total;
   GEAR.frozen = true;
@@ -9723,7 +9731,16 @@ function gearBeginBuy(secs){
     }
   }
   gearShopRender();
-  if($('gearShop')) $('gearShop').classList.remove('hide');
+  /* 钱不够买任何一件时，别自动弹面板（弹出来也全是灰的，只会挡住地图）；
+     但购物车入口一直在，玩家想看得自己点。 */
+  if(gearCanAffordAny()) gearShopOpen(true);
+  else{
+    gearShopOpen(false);
+    if(GEAR.on && !GEAR._buyHintShown){
+      GEAR._buyHintShown = 1;
+      gearToast('余额 ' + (GEAR.money | 0) + ' · 买不起装备，点购物车可查看');
+    }
+  }
   gearClockRender();
 }
 function gearEndBuy(){
@@ -9803,14 +9820,42 @@ function gearShopRender(){
   }
   box.innerHTML = html;
   var mt = $('gsMoney'); if(mt) mt.textContent = GEAR.money | 0;
+  /* 过了购买时间：面板还能开（看余额、看自己装了什么），但整块转只读 */
+  var shop = $('gearShop'), locked = (GEAR.phase !== 'buy');
+  if(shop) shop.classList.toggle('lock', locked);
+  if($('gsHint')) $('gsHint').textContent = locked
+    ? '购买时间已过 · 只能查看（下一局开局 10 秒内才能买）'
+    : '点装备只是挑，按「确 认 购 买」才扣钱';
+  if($('gsClock')) $('gsClock').style.display = locked ? 'none' : '';
   gearBuyBtnSync();
+}
+/* 现在手上的钱够不够买任意一件（已装的、免费的都不算）。
+   不够就说明"自动弹面板"只会弹出一屏灰卡片，不如不弹。 */
+function gearCanAffordAny(){
+  var slots = ['gun', 'arm'], s, i, arr, it;
+  for(s=0;s<slots.length;s++){
+    if(GEAR.pending && GEAR.pending[slots[s]]) continue;   /* 这个槽已经挑着东西了，不再提示 */
+    arr = gearSlotItems(slots[s]);
+    for(i=0;i<arr.length;i++){
+      it = arr[i];
+      if((it.price | 0) <= 0) continue;
+      if(GEAR.slots[slots[s]] === it.id) continue;
+      if((it.price | 0) <= (GEAR.money | 0)) return true;
+    }
+  }
+  return false;
 }
 /* 确认按钮：显示本次要花多少；没挑东西就置灰 */
 function gearBuyBtnSync(){
   var b = $('gsBuy'); if(!b) return;
   var tot = gearPendingTotal();
-  b.textContent = tot > 0 ? ('确 认 购 买 ¥' + tot) : '确 认 购 买';
-  b.classList.toggle('dis', tot <= 0 || tot > GEAR.money);
+  var canBuy = (GEAR.phase === 'buy');
+  b.textContent = !canBuy ? '购 买 时 间 已 过'
+                : (tot > 0 ? ('确 认 购 买 ¥' + tot) : '确 认 购 买');
+  b.classList.toggle('dis', !canBuy || tot <= 0 || tot > GEAR.money);
+  /* 只读态下右侧那个"开打"没意义了（左边已经有「收 起」），直接收掉；秒数也不再显示 0 */
+  var dn = $('gsDone');
+  if(dn){ if(!canBuy){ dn.textContent = '收 起'; dn.classList.add('wait'); dn.style.display = 'none'; } else dn.style.display = ''; }
 }
 /* 点卡片只是「挑」：记在 GEAR.pending 里，不扣钱；按「确 认 购 买」才结算。
    以前点一下就扣，反复点几件就把钱扣光了（用户报过：3000 → 点几件 → 0）。 */
@@ -9872,10 +9917,12 @@ if($('gsBody')) $('gsBody').addEventListener('click', function(e){
   if(!el) return;
   gearPick(el.getAttribute('data-slot'), el.getAttribute('data-id'));
 });
-/* 购买面板只是"调出来看一眼"，不是模态：购物车图标随时开合，10 秒里设置/榜单都还能点 */
+/* 购买面板只是"调出来看一眼"，不是模态：购物车图标随时开合，设置/榜单也都能点。
+   购买窗口结束后照样能打开，只是里面变成只读（买东西会被 gearPick/gearConfirmBuy 拒掉）。 */
 function gearShopOpen(on){
   var box = $('gearShop'); if(!box) return;
-  if(on && !(GEAR.on && GEAR.phase === 'buy')) return;
+  if(on && !(GEAR.on && G && !G.over)) return;
+  if(on) gearShopRender();     /* 每次打开都重画一遍：只读态/余额/文字才不会停留在上一次 */
   box.classList.toggle('hide', !on);
 }
 function gearShopBtnSync(){
@@ -9888,7 +9935,8 @@ function gearShopBtnSync(){
     dn.classList.toggle('wait', waitClock);
   }
   var b = $('btnGearShop'); if(!b) return;
-  b.classList.toggle('hide', !(GEAR.on && GEAR.phase === 'buy'));
+  /* 购物车入口整局常驻：购买期里是"买"，开打后点开就是"看" */
+  b.classList.toggle('hide', !(GEAR.on && G && !G.over));
 }
 if($('btnGearShop')) $('btnGearShop').addEventListener('click', function(){
   sfxTap();
@@ -9902,6 +9950,8 @@ if($('gsBuy')) $('gsBuy').addEventListener('click', function(){
 });
 if($('gsDone')) $('gsDone').addEventListener('click', function(){
   sfxTap();
+  /* 购买时间过了（只读态）：这个按钮就是「收 起」 */
+  if(GEAR.phase !== 'buy'){ gearShopOpen(false); return; }
   /* 还挑着没确认的：开打前替你结一次账（钱不够就丢掉，别把选择带到下一局） */
   if(gearPendingTotal() > 0){
     if(gearConfirmBuy()) gearToast('已 按 你 挑 的 买 好');
