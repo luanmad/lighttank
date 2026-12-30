@@ -924,7 +924,7 @@
 <div id="fireHint">按住开火</div>
 <div id="tacBar" class="hide"></div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.46</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.47</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -2751,6 +2751,17 @@ function killPayPop(x, y, amt, opt){
                 dx:(n % 4) * 0.42, dy:Math.floor(n / 4) * 0.30,
                 tag:(opt && opt.tag) || '', col:(opt && opt.col) || '#ffe066', big:(opt && opt.big) ? 1 : 0 });
 }
+/* 赢局那条「WIN +$600」不跟局末同一帧弹：等胜利音放完再飘出来（用户要求）。
+   先把位置和金额挂成 pending，等 sfxWinRound 拿到真实时长后把时间点定准；
+   音频没开 / 样本没解码时用 2600ms 的估算值兜底，不至于一直不出来。 */
+function gearWinPop(x, y, amt){
+  if(!G) return;
+  var _n = performance.now(), _at = _n + 2600;
+  /* 音效已经排上更准的时间点（联机客端 gk 常比 roundEndUI 晚到）：跟音效尾巴对齐，别再多等 2.6 秒 */
+  if(SFX && SFX.winEndAt && _n < SFX.winEndAt + 2500) _at = Math.max(_n + 120, SFX.winEndAt + 120);
+  G.winPopPend = { x:x, y:y, amt:(amt | 0), at: _at };
+}
+
 /* 上扬音阶：双杀 2 音、三杀 3 音、四杀 4 音；5 杀及以上交给 unbelievable 原声。
    上一版听不见的两个真原因，一起修：
      1) 音量只有 0.16，比命中叮(0.2)还弱，又被总线上 -10dB/14:1 的压缩器压扁 → 直接提到 0.5 一档；
@@ -4510,9 +4521,19 @@ function localRoundWin(){
 function sfxWinRound(){
   audioInit();
   if(!SFX.ctx || !SFX.on) return;
+  /* 同一局里 roundEndUI 和 showResult 都会走到这儿，1.5 秒内只放一次 */
+  var _nw = performance.now();
+  if(SFX.lastWinRound && _nw - SFX.lastWinRound < 1500) return;
+  SFX.lastWinRound = _nw;
   if(typeof loadSamples === 'function') loadSamples();
   var at = SFX.ctx.currentTime + 0.15;
-  if(playSmp('win', 0, 1, { gain:0.95, rate:1, jit:0, atk:0.006, verb:0.03, win:0, at:at })) return;
+  var ok = playSmp('win', 0, 1, { gain:0.95, rate:1, jit:0, atk:0.006, verb:0.03, win:0, at:at });
+  /* 飘字时间点 = 起音延迟 + 采样实际时长 + 120ms 收尾，跟音效真的对齐 */
+  var ms = ok ? ((at - SFX.ctx.currentTime) * 1000 + ((SFX.buf.win && SFX.buf.win.duration) || 1.94) * 1000 + 120)
+              : 1150;                       /* 兜底合成三和弦约 1.1 秒 */
+  SFX.winEndAt = _nw + ms;
+  if(G && G.winPopPend) G.winPopPend.at = SFX.winEndAt;
+  if(ok) return;
   sfxWin();          /* 样本还没解码完（比如第一局就赢了）：先用合成三和弦顶上，不留空 */
 }
 function sfxWin(){
@@ -6655,7 +6676,10 @@ function onRoomMsg(text){
       if(m.a && G && (!G.over || m.p)){
         var _pme = null;
         for(var _pi2=0;_pi2<G.tanks.length;_pi2++) if(G.tanks[_pi2].isLocal) _pme = G.tanks[_pi2];
-        if(_pme) killPayPop(_pme.x, _pme.y, m.a, (m.p && m.w) ? { tag:'WIN', col:'#57e08a', big:1 } : null);
+        if(_pme){
+          if(m.p && m.w) gearWinPop(_pme.x, _pme.y, m.a);       /* 赢局：等胜利音放完再飘 */
+          else killPayPop(_pme.x, _pme.y, m.a, null);
+        }
       }
       gearClockRender(); gearShopRender();
     }
@@ -8604,6 +8628,13 @@ function render(){
     ctx.globalAlpha = 1;
   }
 
+  /* 赢局飘字：等胜利音放完才出现（G.winPopPend 由 sfxWinRound 定好时间点） */
+  if(G.winPopPend){
+    if(performance.now() >= G.winPopPend.at){
+      var _wp = G.winPopPend; G.winPopPend = null;
+      killPayPop(_wp.x, _wp.y, _wp.amt, { tag:'WIN', col:'#57e08a', big:1 });
+    }
+  }
   /* 击杀奖励：目标点上方飘一个 +$300，给"挣钱"这件事一个即时反馈（连杀大字之外的补充） */
   if(G.pays && G.pays.length){
     var _qnow = performance.now();
@@ -9860,7 +9891,8 @@ function gearPayRound(){
     if(t.isLocal){
       GEAR.money = Math.min(GEAR_MONEY_MAX, (GEAR.money | 0) + pay);
       /* 赢一局：绿色「WIN +$600」，字号比击杀那条大一号；输局仍是金色 +$X */
-      killPayPop(t.x, t.y, pay, won ? { tag:'WIN', col:'#57e08a', big:1 } : null);
+      if(won) gearWinPop(t.x, t.y, pay);
+      else killPayPop(t.x, t.y, pay, null);
     }
     else if(t.bot){
       var _ab = (GEAR.ai && GEAR.ai[t.id] != null) ? (GEAR.ai[t.id] | 0) : 800;
