@@ -664,6 +664,16 @@
   text-shadow:0 0 30px rgba(255,120,40,1),0 0 70px rgba(255,90,30,.85),0 3px 0 rgba(0,0,0,.65);}
 #streakTip.hot::before{
   background:radial-gradient(closest-side,rgba(255,120,50,.55),rgba(255,70,20,.22) 56%,rgba(255,60,10,0) 80%);}
+/* 赢局结算「WIN +$600」：占用连杀大字那块位置（正中偏上），字体/字距/光斑跟连杀完全一套，颜色换成赢局绿 */
+#winTip{position:absolute;left:50%;top:26%;transform:translate(-50%,-50%) scale(.7);
+  pointer-events:none;text-align:center;opacity:0;z-index:8;white-space:nowrap;
+  font-size:46px;font-weight:900;letter-spacing:8px;color:#8df3b8;
+  text-shadow:0 0 26px rgba(90,230,150,.95),0 0 60px rgba(40,200,110,.6),0 3px 0 rgba(0,0,0,.6);}
+#winTip::before{content:'';position:absolute;left:50%;top:50%;width:3.4em;height:2.2em;
+  transform:translate(-50%,-50%);border-radius:50%;z-index:-1;
+  background:radial-gradient(closest-side,rgba(110,240,170,.40),rgba(50,200,120,.15) 56%,rgba(40,180,100,0) 80%);
+  filter:blur(3px);}
+#winTip.on{animation:streakPop 1.5s cubic-bezier(.2,.9,.3,1) forwards;}
 /* ---- 拾取补给的提示（舞台内，跟随旋转；不抢连杀大字的正中位置） ---- */
 #pickTip{position:absolute;left:50%;bottom:17%;transform:translate(-50%,6px);pointer-events:none;
   z-index:7;display:flex;align-items:center;gap:9px;padding:7px 16px 7px 12px;border-radius:999px;
@@ -829,6 +839,7 @@
 <div id="killfeed"></div>
 <!-- 连杀大字 / 命中与击杀边缘闪光 / 残血警示：都在 #stage 内，跟随舞台旋转 -->
 <div id="streakTip"></div>
+<div id="winTip"></div>
 <div id="pickTip"></div>
 <div id="fxEdge"></div>
 <div id="lowHp"></div>
@@ -924,7 +935,7 @@
 <div id="fireHint">按住开火</div>
 <div id="tacBar" class="hide"></div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.47</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.48</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -2735,6 +2746,21 @@ function streakShow(t, n){
   if(n >= 5) el.classList.add('hot');
   el.classList.add('on');
   _streakAt = performance.now();
+}
+/* 赢局结算大字：跟连杀同一个位置、同一套字体，只是颜色是赢局绿。
+   字号固定 46px（不随连杀级数变大），窄屏按舞台宽度收一点，别顶到两边。 */
+var _winTipAt = 0;
+function winTipShow(amt){
+  var el = document.getElementById('winTip');
+  if(!el) return;
+  var st = document.getElementById('stage');
+  var w = (st && st.clientWidth) || window.innerWidth || 800;
+  el.style.fontSize = Math.min(46, Math.max(24, w * 0.088)) + 'px';
+  el.textContent = 'WIN +$' + (amt | 0);
+  el.classList.remove('on');
+  void el.offsetWidth;                    // 强制回流，动画才能重播
+  el.classList.add('on');
+  _winTipAt = performance.now();
 }
 /* 击杀奖励飘字：连杀大字之外再补一个 +$300，让"打死人真的有钱"看得见。
    画在 canvas 里（不在 HTML 层），这样自动跟随整页旋转，手机竖屏也不会跑位。 */
@@ -8632,7 +8658,7 @@ function render(){
   if(G.winPopPend){
     if(performance.now() >= G.winPopPend.at){
       var _wp = G.winPopPend; G.winPopPend = null;
-      killPayPop(_wp.x, _wp.y, _wp.amt, { tag:'WIN', col:'#57e08a', big:1 });
+      winTipShow(_wp.amt);            /* 连杀那块位置上的绿色「WIN +$600」 */
     }
   }
   /* 击杀奖励：目标点上方飘一个 +$300，给"挣钱"这件事一个即时反馈（连杀大字之外的补充） */
