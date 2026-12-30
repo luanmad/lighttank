@@ -924,7 +924,7 @@
 <div id="fireHint">按住开火</div>
 <div id="tacBar" class="hide"></div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.43</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.44</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -9614,7 +9614,7 @@ function campSaveSet(o){ try{ localStorage.setItem(CAM_SAVE_KEY, JSON.stringify(
      · 回合开始购买    = 每局开局 15 秒冻结购买（冻住之后不能动、不能开火）
      · 下回合重新起枪  = 一局打完自动开下一局，再买一次（装备只在本局有效）
      · 钱跨回合结转    = GEAR.money 跨局不清零（800 起手，上限 6000）
-     · 局末结算        = 赢 +2000；输走连败阶梯 600/900/1200/1500/1800（赢一局降一档）
+     · 局末结算        = 赢 +600；输走连败阶梯 300/400/500/600/700（赢一局降一档）
 
    联机同步（用户要求"倒计时不同步就没法玩"，这里的解法）：
      1. 倒计时只有一个权威：房主的剩余秒数。房主每秒广播一次 {t:'gt', left:N}。
@@ -9668,10 +9668,12 @@ var GEAR_ITEMS = [
 ];
 var GEAR_MONEY_MAX = 6000, GEAR_KILL_PAY = 300;   /* 每场比赛最高 6000，钱可以跨局累到顶 */
 /* 局末结算（对齐 CS）：赢一局每人 +GEAR_WIN_PAY；输一局按"连败阶梯"拿钱，
-   阶梯 5 档、每档 +300：输一局升一档（最高第 5 档），赢一局降一档（不清零）。
-   也就是"输一局保底"写在商店顶栏上的那个数，下一局输了就拿这么多。 */
-var GEAR_WIN_PAY = 2000;
-var GEAR_LOSS_PAY = [600, 900, 1200, 1500, 1800];
+   阶梯 5 档、每档 +100：输一局升一档（最高第 5 档），赢一局降一档（不清零）。
+   也就是"输一局保底"写在商店顶栏上的那个数，下一局输了就拿这么多。
+   数值是按装备价反推的：起手 800 买不起任何一件（最便宜 轻量化 900），
+   所以第 1 局必然是标准装对战；赢一局 600 → 第 2 局赢家 1400 才买得起 加厚装甲/双联装。 */
+var GEAR_WIN_PAY = 600;
+var GEAR_LOSS_PAY = [300, 400, 500, 600, 700];
 var GEAR_BUY_SECS = 10;           // 每局开局的整体购买窗口（房主权威，两端同一个数）
 var GEAR_GUN_IDS = ['std','twin','rapid','shot','snipe','ap','quad','heavy'];
 var GEAR_ARM_IDS = ['std','thick','light'];
