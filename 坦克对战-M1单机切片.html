@@ -924,7 +924,7 @@
 <div id="fireHint">按住开火</div>
 <div id="tacBar" class="hide"></div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.44</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.45</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -2738,7 +2738,7 @@ function streakShow(t, n){
 }
 /* 击杀奖励飘字：连杀大字之外再补一个 +$300，让"打死人真的有钱"看得见。
    画在 canvas 里（不在 HTML 层），这样自动跟随整页旋转，手机竖屏也不会跑位。 */
-function killPayPop(x, y, amt){
+function killPayPop(x, y, amt, opt){
   if(!G || !GEAR.on) return;
   if(!G.pays) G.pays = [];
   if(G.pays.length > 8) G.pays.shift();          /* 最多同时 8 个，连杀刷屏也不爆 */
@@ -2748,7 +2748,8 @@ function killPayPop(x, y, amt){
      同时同一次连杀里的多条往右下错开一点，免得叠成一坨看不清。 */
   var n = G.pays.length;
   G.pays.push({ x:x, y:y, amt:(amt | 0), t0:performance.now(),
-                dx:(n % 4) * 0.42, dy:Math.floor(n / 4) * 0.30 });
+                dx:(n % 4) * 0.42, dy:Math.floor(n / 4) * 0.30,
+                tag:(opt && opt.tag) || '', col:(opt && opt.col) || '#ffe066', big:(opt && opt.big) ? 1 : 0 });
 }
 /* 上扬音阶：双杀 2 音、三杀 3 音、四杀 4 音；5 杀及以上交给 unbelievable 原声。
    上一版听不见的两个真原因，一起修：
@@ -6627,7 +6628,7 @@ function onRoomMsg(text){
       if(m.a && G && (!G.over || m.p)){
         var _pme = null;
         for(var _pi2=0;_pi2<G.tanks.length;_pi2++) if(G.tanks[_pi2].isLocal) _pme = G.tanks[_pi2];
-        if(_pme) killPayPop(_pme.x, _pme.y, m.a);
+        if(_pme) killPayPop(_pme.x, _pme.y, m.a, (m.p && m.w) ? { tag:'WIN', col:'#57e08a', big:1 } : null);
       }
       gearClockRender(); gearShopRender();
     }
@@ -8586,14 +8587,16 @@ function render(){
       var _qa = 1 - _qk;
       var _qx = wx(_qp.x + (_qp.dx || 0)), _qy = wy(_qp.y + (_qp.dy || 0)) - (0.9 + _qk * 1.9) * s;
       ctx.globalAlpha = Math.min(1, _qa * 1.8);
-      ctx.font = '800 ' + Math.round(Math.max(14, s * 0.34)) + 'px system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif';
+      /* 局末结算（WIN +$600）要压过击杀那条：字号大一号（×1.22），颜色单独给 */
+      var _qsz = Math.max(14, s * 0.34) * (_qp.big ? 1.22 : 1);
+      ctx.font = '800 ' + Math.round(_qsz) + 'px system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'alphabetic';
-      ctx.lineWidth = Math.max(3, s * 0.075);
+      ctx.lineWidth = Math.max(3, s * 0.075) * (_qp.big ? 1.2 : 1);
       ctx.strokeStyle = 'rgba(2,8,14,.85)';
-      var _qtxt = '+$' + (_qp.amt | 0);
+      var _qtxt = ((_qp.tag ? _qp.tag + ' ' : '') + '+$' + (_qp.amt | 0));
       ctx.strokeText(_qtxt, _qx, _qy);
-      ctx.fillStyle = '#ffe066';
+      ctx.fillStyle = _qp.col || '#ffe066';
       ctx.fillText(_qtxt, _qx, _qy);
       ctx.textAlign = 'left';
     }
@@ -9829,7 +9832,8 @@ function gearPayRound(){
     if(!pay) continue;
     if(t.isLocal){
       GEAR.money = Math.min(GEAR_MONEY_MAX, (GEAR.money | 0) + pay);
-      killPayPop(t.x, t.y, pay);
+      /* 赢一局：绿色「WIN +$600」，字号比击杀那条大一号；输局仍是金色 +$X */
+      killPayPop(t.x, t.y, pay, won ? { tag:'WIN', col:'#57e08a', big:1 } : null);
     }
     else if(t.bot){
       var _ab = (GEAR.ai && GEAR.ai[t.id] != null) ? (GEAR.ai[t.id] | 0) : 800;
@@ -9842,7 +9846,7 @@ function gearPayRound(){
       GEAR.net.cash[t.pid] = _cv;
       /* p:1 = 这是局末结算的钱（客端此时 G.over 已经是 true，也要飘一下）；
          st = 结算后这个人的连败阶梯档位，客端商店顶栏的"输一局保底"要跟着走 */
-      netSend({ t:'gk', to:t.pid, m:_cv, a:pay, p:1, st:gearStepOfTank(t) });
+      netSend({ t:'gk', to:t.pid, m:_cv, a:pay, p:1, w:(won ? 1 : 0), st:gearStepOfTank(t) });
     }
   }
 }
