@@ -793,6 +793,7 @@
   #gearShop.lock #gsBuy{opacity:.6}
   #gsDone{background:linear-gradient(180deg,#2f7cb8,#1b466b);border:1px solid rgba(120,200,255,.45)}
   #gsDone.wait{background:rgba(255,255,255,.07);border-color:rgba(140,190,230,.3);color:#9fb3c8}
+  #gsFloor{font-size:11px;color:#7fa8c4;margin-left:auto;margin-right:10px}
   #gsClock{font-size:18px;letter-spacing:1px;color:#ffd76a;font-variant-numeric:tabular-nums}
   #gsClose{flex:0 0 96px;background:rgba(255,255,255,.06);border:1px solid rgba(140,190,230,.3);color:#cfe0f2}
   /* 购买阶段的顶部大字 */
@@ -879,7 +880,7 @@
 <div id="gearShop" class="hide">
   <div class="gswrap">
     <h2>购 买 装 备</h2>
-    <div class="gsline"><span>余额 <b id="gsMoney">$800</b></span><span id="gsClock">10</span></div>
+    <div class="gsline"><span>余额 <b id="gsMoney">$800</b></span><span id="gsFloor">输一局保底 $600</span><span id="gsClock">10</span></div>
     <div id="gsBody"></div>
     <div class="gshint" id="gsHint">点装备只是挑，按「确 认 购 买」才扣钱</div>
     <div class="gsfoot"><div class="btn" id="gsClose">收 起</div><div class="btn" id="gsBuy">确 认 购 买</div><div class="btn" id="gsDone">开 打</div></div>
@@ -923,7 +924,7 @@
 <div id="fireHint">按住开火</div>
 <div id="tacBar" class="hide"></div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.42</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.43</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -3203,6 +3204,7 @@ function checkOver(){
       G.over = true; G.winner = alive[0] || null; G.teamWin = hasA ? 0 : (hasB ? 1 : -1);
       if(G.teamWin === 0 || G.teamWin === 1) SESSION.wins[G.teamWin]++;
       running = false;
+      gearPayRound();             // 局末结算（房主记账，客端收 gk）
       setTimeout(roomAfterRound, 900);
       setTimeout(roundEndUI, 650);
       netHostFinal();
@@ -3215,6 +3217,7 @@ function checkOver(){
     G.winner = alive[0] || null;
     if(G.winner && G.winner.isLocal) SESSION.wins[0]++; else SESSION.wins[1]++;
     running = false;
+    gearPayRound();             // 局末结算（混战：活到最后的那台拿 2000，其余按阶梯）
     netHostFinal();
     setTimeout(roomAfterRound, 900);
     setTimeout(roundEndUI, 650);
@@ -3475,6 +3478,7 @@ function timeUp(){
     G.winner = tie ? null : best;
   }
   running = false;
+  gearPayRound();             // 局末结算（时间到点这一局同样要给钱）
   netHostFinal();
   setTimeout(roomAfterRound, 900);
   setTimeout(showResult, 650);
@@ -6617,9 +6621,10 @@ function onRoomMsg(text){
     /* 钱由房主权威：他那边判定了谁击杀、给谁加钱，我只负责显示和花 */
     if(GEAR.on && typeof m.m === 'number'){
       GEAR.money = Math.max(0, m.m | 0);
+      if(typeof m.st === 'number') GEAR.lstep = Math.max(0, Math.min(GEAR_LOSS_PAY.length - 1, m.st | 0));
       /* m.a 是房主给的"这次击杀奖励额"，带了就说明是我打死人挣的钱 —— 在我自己车上飘一下。
          客端没有击杀目标的世界坐标，飘在自己车上方最稳。 */
-      if(m.a && G && !G.over){
+      if(m.a && G && (!G.over || m.p)){
         var _pme = null;
         for(var _pi2=0;_pi2<G.tanks.length;_pi2++) if(G.tanks[_pi2].isLocal) _pme = G.tanks[_pi2];
         if(_pme) killPayPop(_pme.x, _pme.y, m.a);
@@ -9608,7 +9613,8 @@ function campSaveSet(o){ try{ localStorage.setItem(CAM_SAVE_KEY, JSON.stringify(
      · 一个回合        = 本游戏的一局（3/5/10/15 分钟，一人一条命，死了本局出局）
      · 回合开始购买    = 每局开局 15 秒冻结购买（冻住之后不能动、不能开火）
      · 下回合重新起枪  = 一局打完自动开下一局，再买一次（装备只在本局有效）
-     · 钱跨回合结转    = GEAR.money 跨局不清零（750 起手，上限 6000）
+     · 钱跨回合结转    = GEAR.money 跨局不清零（800 起手，上限 6000）
+     · 局末结算        = 赢 +2000；输走连败阶梯 600/900/1200/1500/1800（赢一局降一档）
 
    联机同步（用户要求"倒计时不同步就没法玩"，这里的解法）：
      1. 倒计时只有一个权威：房主的剩余秒数。房主每秒广播一次 {t:'gt', left:N}。
@@ -9629,8 +9635,10 @@ var GEAR = {
   slots: { gun:'std', arm:'std' },
   spent: { gun:0, arm:0 },
   ai: {},                 /* AI 的钱：tankId -> money */
+  aiL: {},                /* AI 的连败阶梯档位：tankId -> 0..4 */
+  lstep: 0,               /* 自己的连败阶梯档位：0..4 */
   rounds: 0,
-  net: { lastSent:-1, gotGo:0 }
+  net: { lastSent:-1, gotGo:0, lstep:{} }   /* 客端各自档位：pid -> 0..4（房主记账用） */
 };
 
 /* 每一件都写清楚"换来什么 / 失去什么"，不做纯升级 */
@@ -9658,7 +9666,12 @@ var GEAR_ITEMS = [
   { slot:'arm', id:'light', nm:'轻量化',   price:900,  d:'移速 +12%·-1 血',
     hp:-1, spd:1.12 }
 ];
-var GEAR_MONEY_MAX = 5000, GEAR_KILL_PAY = 300;   /* 每场比赛最高 5000，钱可以跨局累到顶 */
+var GEAR_MONEY_MAX = 6000, GEAR_KILL_PAY = 300;   /* 每场比赛最高 6000，钱可以跨局累到顶 */
+/* 局末结算（对齐 CS）：赢一局每人 +GEAR_WIN_PAY；输一局按"连败阶梯"拿钱，
+   阶梯 5 档、每档 +300：输一局升一档（最高第 5 档），赢一局降一档（不清零）。
+   也就是"输一局保底"写在商店顶栏上的那个数，下一局输了就拿这么多。 */
+var GEAR_WIN_PAY = 2000;
+var GEAR_LOSS_PAY = [600, 900, 1200, 1500, 1800];
 var GEAR_BUY_SECS = 10;           // 每局开局的整体购买窗口（房主权威，两端同一个数）
 var GEAR_GUN_IDS = ['std','twin','rapid','shot','snipe','ap','quad','heavy'];
 var GEAR_ARM_IDS = ['std','thick','light'];
@@ -9754,6 +9767,7 @@ function gearSessionReset(){
   GEAR.net.cash = {};
   GEAR.net.map = null;
   GEAR.died = 0;
+  GEAR.lstep = 0; GEAR.aiL = {}; GEAR.net.lstep = {};
 }
 function gearResetWallet(){
   GEAR.money = GEAR_START_MONEY;
@@ -9762,8 +9776,73 @@ function gearResetWallet(){
   GEAR.spent = { gun:0, arm:0 };
   GEAR.net.cash = {};
   GEAR.ai = {};
+  GEAR.aiL = {};
+  GEAR.lstep = 0;
+  GEAR.net.lstep = {};
   GEAR.rounds = 0;
   gearClockRender();
+}
+
+/* ---- 局末结算：赢了 +2000，输了按连败阶梯给钱（CS 那套） ----
+   两条铁律：
+   1) 只有房主记账，客端拿到的余额永远是 gk 里那个绝对值 —— 两端不可能算出两个数；
+   2) 阶梯按"人"记（不按队）：自己的在 GEAR.lstep，房主侧别的真人在 GEAR.net.lstep[pid]，
+      机器人在 GEAR.aiL[tankId]。输一局档位 +1（封顶第 5 档），赢一局档位 -1（不清零）。
+   G.gearPaid 挡住重复调用：淘汰结束、时间到点这些路径只要有一条走到就先记上。 */
+function gearLadderOf(step){
+  var n = GEAR_LOSS_PAY.length;
+  var i = Math.max(0, Math.min(n - 1, step | 0));
+  return GEAR_LOSS_PAY[i];
+}
+function gearStepOfTank(t){
+  if(!t) return 0;
+  if(t.isLocal) return GEAR.lstep | 0;
+  if(t.bot) return (GEAR.aiL && GEAR.aiL[t.id] != null) ? (GEAR.aiL[t.id] | 0) : 0;
+  if(t.pid) return (GEAR.net.lstep && GEAR.net.lstep[t.pid] != null) ? (GEAR.net.lstep[t.pid] | 0) : 0;
+  return 0;
+}
+function gearSetStepOfTank(t, v){
+  if(!t) return;
+  v = Math.max(0, Math.min(GEAR_LOSS_PAY.length - 1, v | 0));
+  if(t.isLocal){ GEAR.lstep = v; return; }
+  if(t.bot){ GEAR.aiL = GEAR.aiL || {}; GEAR.aiL[t.id] = v; return; }
+  if(t.pid){ GEAR.net.lstep = GEAR.net.lstep || {}; GEAR.net.lstep[t.pid] = v; }
+}
+function gearPayRound(){
+  if(!GEAR.on || !G) return;
+  if(G.gearPaid) return;
+  if(mode === 'campaign') return;
+  if(mode === 'net' && NET.role !== 'host') return;   // 客端不用算：房主会把绝对余额发过来
+  /* 平局（两队同时被打空 / 时间到点累计击倒数相等）：谁都不加，阶梯也不动 */
+  if(gameMode === 'team' && G.teamWin !== 0 && G.teamWin !== 1) return;
+  G.gearPaid = 1;
+  for(var i=0;i<G.tanks.length;i++){
+    var t = G.tanks[i];
+    var won;
+    if(gameMode === 'team') won = ((t.team === 1 ? 1 : 0) === G.teamWin);
+    else won = (G.winner === t);
+    var st = gearStepOfTank(t), pay;
+    if(won){ pay = GEAR_WIN_PAY; gearSetStepOfTank(t, Math.max(0, st - 1)); }
+    else   { pay = gearLadderOf(st); gearSetStepOfTank(t, Math.min(GEAR_LOSS_PAY.length - 1, st + 1)); }
+    if(!pay) continue;
+    if(t.isLocal){
+      GEAR.money = Math.min(GEAR_MONEY_MAX, (GEAR.money | 0) + pay);
+      killPayPop(t.x, t.y, pay);
+    }
+    else if(t.bot){
+      var _ab = (GEAR.ai && GEAR.ai[t.id] != null) ? (GEAR.ai[t.id] | 0) : 800;
+      GEAR.ai[t.id] = Math.min(GEAR_MONEY_MAX, _ab + pay);
+    }
+    else if(mode === 'net' && t.pid && t.pid !== MYID){
+      GEAR.net.cash = GEAR.net.cash || {};
+      var _cb = (GEAR.net.cash[t.pid] != null) ? (GEAR.net.cash[t.pid] | 0) : 800;
+      var _cv = Math.min(GEAR_MONEY_MAX, _cb + pay);
+      GEAR.net.cash[t.pid] = _cv;
+      /* p:1 = 这是局末结算的钱（客端此时 G.over 已经是 true，也要飘一下）；
+         st = 结算后这个人的连败阶梯档位，客端商店顶栏的"输一局保底"要跟着走 */
+      netSend({ t:'gk', to:t.pid, m:_cv, a:pay, p:1, st:gearStepOfTank(t) });
+    }
+  }
 }
 
 /* 新局：给本地 + 所有 AI 装好装备，然后进购买窗口 */
@@ -9915,6 +9994,7 @@ function gearClockRender(){
     el.style.color = n <= 5 ? '#ff8b7a' : '#ffd76a';
   }
   var mt = $('gsMoney'); if(mt) mt.textContent = '$' + (GEAR.money | 0);
+  var gf2 = $('gsFloor'); if(gf2) gf2.textContent = '输一局保底 $' + gearLadderOf(GEAR.lstep);
   /* 购买阶段把顶部时钟借过来说清楚现在在干什么 */
   if(GEAR.phase === 'buy'){
     var cv = $('clockVal');
@@ -9968,6 +10048,7 @@ function gearShopRender(){
   }
   box.innerHTML = html;
   var mt = $('gsMoney'); if(mt) mt.textContent = '$' + (GEAR.money | 0);
+  var gf = $('gsFloor'); if(gf) gf.textContent = '输一局保底 $' + gearLadderOf(GEAR.lstep);
   /* 过了购买时间：面板还能开（看余额、看自己装了什么），但整块转只读 */
   var shop = $('gearShop'), locked = (GEAR.phase !== 'buy');
   if(shop) shop.classList.toggle('lock', locked);
