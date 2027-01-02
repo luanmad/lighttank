@@ -10,3 +10,7 @@ lighttank/tank.db
 # 发布包不入库（构建产物，走 GitHub Release / 网盘分发）
 *.tar.gz
 lighttank/*.log
+
+# APK 与构建中间产物（源码与签名密钥入库，成品走分发）
+*.apk
+apk/build/
