@@ -936,7 +936,7 @@
 <div id="fireHint">按住开火</div>
 <div id="tacBar" class="hide"></div>
 <div id="reloadBtn"><span>换弹</span><i>R</i></div>
-<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.49</em></span><span id="sbTime">00:00.00</span></div>
+<div id="statusBar"><span class="sbinfo"><em>小众乐乐•光影坦克</em><em class="sbu">https://games.okppt.cc/arcade/lighttank · v1.0.50</em></span><span id="sbTime">00:00.00</span></div>
 <div id="lagTip">房主卡了</div>
 <div id="perfBadge" class="hide"></div>
 <div id="ctlHint" class="hide">左侧拖动 = 走 &nbsp;·&nbsp; 右半屏拖动 = 转炮口 &nbsp;·&nbsp; 右下圆圈按住 = 开火</div>
@@ -1145,6 +1145,8 @@
       <div class="btn ghost" id="lobGoRooms">在 线 房 间（看看别人开的）</div>
       <div class="btn" id="lobCreate">开 战</div>
       <div class="lobcode" id="lobCodeLine"></div>
+      <div class="btn ghost" id="lobResumeHost" style="display:none">回到上次的房间</div>
+      <div class="btn ghost" id="lobNewHost" style="display:none;opacity:.72;font-size:11.5px;padding:7px">另开一间新房（关掉上次那间）</div>
       <div class="btn ghost" id="lobJoinByCode">输房间号加入</div>
       <div class="btn ghost" id="lobBack">返回</div>
     </div>
@@ -5202,20 +5204,30 @@ function mqOpenSlot(idx, gen, tries){
     c.ready = false; mqUpdateSrv();
     if(c.dead || gen !== MQ.gen) return;
     clearTimeout(c.retryT);
-    if(tries >= 5) return;                       // 这台确实连不上就放弃，其它台还在
-    c.retryT = setTimeout(function(){ mqOpenSlot(idx, gen, tries + 1); }, 1500);
+    /* 以前这台重试 5 次就永久放弃 —— 跨境链路抖一下，5 次 1.5 秒全打空，
+       这一路就再也不回来了，只剩另外两台公共服务器硬扛（用户报的"进不去"）。
+       现在改成一直重连，退避 1.5s → 3s → 6s → 12s，最长 15 秒一次。 */
+    var delay = Math.min(1500 * Math.pow(1.7, Math.min(tries, 6)), 15000);
+    c.retryT = setTimeout(function(){ mqOpenSlot(idx, gen, tries + 1); }, delay);
   };
   ws.onmessage = function(ev){
     if(gen !== MQ.gen) return;
+    c.lastRx = Date.now();                        // 心跳看门狗用：这个连接到底还活着吗
     var b = new Uint8Array(ev.data);
     var type = b[0] >> 4;
     var i = 1, mult = 1, len = 0, d;
     do{ d = b[i++]; len += (d & 127) * mult; mult *= 128; } while(d & 128);
     if(type === 2){                               // CONNACK
-      c.ready = true; mqUpdateSrv();
+      c.ready = true; c.lastRx = Date.now(); mqUpdateSrv();
       try{ ws.send(mqSubPacket(MQ.topics && MQ.topics.length ? MQ.topics : [MQ.topic])); }catch(e){}
       clearInterval(c.ping);
-      c.ping = setInterval(function(){ if(ws.readyState === 1){ try{ ws.send(mqPacket(0xC0, [])); }catch(e){} } }, 25000);
+      c.ping = setInterval(function(){
+        if(!ws || ws.readyState !== 1) return;
+        /* 连接看起来还开着、但一分多钟没有任何报文（手机换网/路由器把长连接晾死），
+           主动关掉让它走正常的重连流程。不检测的话，界面一直显示"已连"，消息却全丢。 */
+        if(Date.now() - (c.lastRx || 0) > 61000){ try{ ws.close(); }catch(e){} return; }
+        try{ ws.send(mqPacket(0xC0, [])); }catch(e){}
+      }, 25000);
       var q = MQ.pending; MQ.pending = [];
       for(var k=0;k<q.length;k++){ if(q[k] && q[k].t) mqSendRaw(q[k].t, q[k].tp); }
       if(!MQ.opened){ MQ.opened = true; if(MQ.onOpen) MQ.onOpen(); }
@@ -5341,7 +5353,20 @@ function mqDedupe(text){
 }
 
 /* ---- 房间号联机（MQTT 只做信令，游戏数据走 P2P，连不上就改用中继） ---- */
-var MYID = 'p' + Math.random().toString(16).slice(2, 10);
+/* 设备身份：同一台设备（同一浏览器）固定不变。
+   以前 MYID 每次刷新都重新随机，刷新一次就成陌生人 —— 房主名单里留下一个永远不再心跳的旧人，
+   而"这间房是谁开的"也没法认，所以刷新就能再开一间新房号。现在把设备号和房间号一起落盘。 */
+var DEV = (function(){
+  var v = '';
+  try{ v = localStorage.getItem('tank_m1_dev') || ''; }catch(e){}
+  if(!/^d[0-9a-f]{8,}$/.test(v)){
+    v = 'd' + Math.random().toString(16).slice(2, 10) + (Date.now() % 65536).toString(16);
+    try{ localStorage.setItem('tank_m1_dev', v); }catch(e){}
+  }
+  return v;
+})();
+/* pid 仍然每次加载都换（同一个浏览器开两个标签页才不会撞号），但会带上设备号前缀便于排查 */
+var MYID = 'p' + Math.random().toString(16).slice(2, 8) + '-' + DEV.slice(1, 5);
 
 /* ---------- 昵称（走 MQTT 的字符串必须是纯 ASCII，所以昵称在传输前 percent 编码） ---------- */
 function nmEnc(s){ try{ return encodeURIComponent(String(s == null ? '' : s).trim()); }catch(e){ return ''; } }
@@ -5367,7 +5392,114 @@ function esc(s){
     return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
   });
 }
-var ROOM = { sessInited:false, code:'', started:false, running:false, via:'p2p', hiTimer:0, joinTimer:0, offerTimer:0, multi:false, roster:[], lastMsg:0 };
+var ROOM = { sessInited:false, code:'', started:false, running:false, via:'p2p', hiTimer:0, joinTimer:0, offerTimer:0, multi:false, roster:[], lastMsg:0, hostPid:'' };
+
+/* =========================================================
+   房主房间记忆：一台设备同一时刻只该有一间房
+   用户报的问题：建了一间没房号的房，打一会儿刷新网址，又能再建一间，
+   朋友不知道连到哪一间；异常退出重进时应该回到原来那间，而不是又开一间新的。
+   做法：
+   1) 建房成功就把「房号 + 房间参数 + 设备号」落盘，房间开着期间每 2.5 秒刷一次心跳时间戳；
+   2) 下次点「开 战」时，如果这份记录还在，就用同一个房号把房间恢复起来（参数按当前表单），不再新建；
+   3) 真要另开一间，先把旧那间 bye 掉再建，保证大厅里同一台设备只有一间房；
+   4) 同一个浏览器已经有一个活着的房间（另一个标签页在跑）时，直接挡住第二次建房。
+   ========================================================= */
+var HOSTMEM_KEY = 'tank_m1_hostroom';
+var HOSTMEM = { rec:null };
+function hostMemLoad(){
+  try{
+    var raw = localStorage.getItem(HOSTMEM_KEY);
+    if(!raw) return null;
+    var r = JSON.parse(raw);
+    if(!r || !r.code || String(r.code).length !== 4) return null;
+    if(r.dev && r.dev !== DEV) return null;           // 别的设备留下的记录不认
+    HOSTMEM.rec = r;
+    return r;
+  }catch(e){ return null; }
+}
+function hostMemSave(){
+  if(NET.role !== 'host' || !ROOM.code) return;
+  var humans = [];
+  try{
+    for(var i=0;i<(ROOM.roster||[]).length;i++){
+      var e = ROOM.roster[i];
+      if(!e || e.bot || e.pid === MYID) continue;
+      humans.push({ pid:String(e.pid), nm:e.nm || '', team:(e.team ? 1 : 0) });
+      if(humans.length >= 9) break;
+    }
+  }catch(e2){}
+  var r = {
+    code: String(ROOM.code), rid: ROOM.rid || '', nm: ROOM.nm || '',
+    mode: ROOM.mode || 'ffa', cap: ROOM.cap || 10, needCode: ROOM.needCode ? 1 : 0,
+    botsA: ROOM.botsA | 0, botsB: ROOM.botsB | 0, botWant: ROOM.botWant | 0,
+    side: ROOM.side | 0, gear: ROOM.gear ? 1 : 0, humans: humans, dev: DEV, at: Date.now()
+  };
+  HOSTMEM.rec = r;
+  try{ localStorage.setItem(HOSTMEM_KEY, JSON.stringify(r)); }catch(e){}
+  hostMemHint();
+}
+function hostMemTouch(){
+  if(NET.role !== 'host' || !ROOM.code) return;
+  var r = HOSTMEM.rec;
+  if(!r || r.code !== ROOM.code || r.rid !== (ROOM.rid || '')){ hostMemSave(); return; }
+  r.at = Date.now();
+  try{ localStorage.setItem(HOSTMEM_KEY, JSON.stringify(r)); }catch(e){}
+}
+function hostMemClear(){
+  HOSTMEM.rec = null;
+  try{ localStorage.removeItem(HOSTMEM_KEY); }catch(e){}
+  hostMemHint();
+}
+/* 记录还"活着"吗：只看有没有别的页面在广播"我开着房"（BroadcastChannel 直接问同源的其它标签页）
+   不用"记录时间戳新鲜度"来判断 —— 刷新后时间戳照样是新鲜的，会把"我刚刷新"误判成"另一个页面还开着"。 */
+var SID = 's' + Math.random().toString(36).slice(2, 8);     // 本页面实例号
+var HOSTCH = null, HOSTPEER = { sid:'', code:'', at:0 };
+try{
+  if(window.BroadcastChannel){
+    HOSTCH = new BroadcastChannel('tank_m1_host');
+    HOSTCH.onmessage = function(ev){
+      var d = ev.data || {};
+      if(!d || d.sid === SID) return;
+      if(d.t === 'who'){
+        if(NET.role === 'host' && ROOM.code){
+          try{ HOSTCH.postMessage({ t:'iam', sid:SID, code:ROOM.code, rid:ROOM.rid }); }catch(e){}
+        }
+      } else if(d.t === 'iam'){
+        HOSTPEER = { sid:d.sid || '', code:String(d.code || ''), at:Date.now() };
+      } else if(d.t === 'bye'){
+        if(HOSTPEER.sid && HOSTPEER.sid === d.sid) HOSTPEER = { sid:'', code:'', at:0 };
+      }
+    };
+  }
+}catch(e){ HOSTCH = null; }
+function hostPeerLive(){ return !!(HOSTPEER.sid && Date.now() - HOSTPEER.at < 7000); }
+function hostPeerPing(){
+  try{ if(HOSTCH) HOSTCH.postMessage({ t:'who', sid:SID }); }catch(e){}
+}
+/* 把旧那间房从大厅摘掉（另开新房 / 恢复前先清场用） */
+function hostMemByeOld(code, rid, force){
+  if(!code) return;
+  try{
+    var b = JSON.stringify({ t:'bye', f:MYID, r:'host', rid:rid || '', old:1 });
+    mqPubTo(b, roomTopic(code), force);
+    mqPubTo(b, LOBBY_TOPIC, force);
+  }catch(e){}
+}
+/* 大厅里那两行「回到上次的房间 / 另开一间」的显隐 */
+function hostMemHint(){
+  try{
+    var r = HOSTMEM.rec;
+    var b1 = $('lobResumeHost'), b2 = $('lobNewHost');
+    if(!b1 || !b2) return;
+    if(r && r.code){
+      b1.style.display = 'block';
+      b1.textContent = '回到上次的房间 ' + r.code + '（同一间，不新建）';
+      b2.style.display = 'block';
+    } else {
+      b1.style.display = 'none'; b2.style.display = 'none';
+    }
+  }catch(e){}
+}
 
 function roomTopic(code){ return 'dbk_tank_v1/' + code; }
 
@@ -5386,6 +5518,9 @@ function roomReset(){
   NET.mapDirty = []; NET.inputs = {}; NET.guestInput = {x:0,y:0,fire:false};
   ROOM.multi = false; ROOM.roster = [];
   ROOM.joinSide = null;                            // 报到的队意愿只在本次进房有效，别带到下一间房
+  ROOM.hostPid = '';                               // 这间房的房主是谁：下次进房重新认
+  ROOM.hostGoneAt = 0; clearTimeout(ROOM.hostBackT);
+  ROOM._joinRetry = 0;
   ROOM.sessInited = false;
   running = false; G = null; cancelAutoNext();       // 回大厅就把战场停掉，别在后台继续打            // 下次开房重新计全场时长
 }
@@ -5451,6 +5586,8 @@ function lobbyEnter(){
   netApiProbe();
   try{ wsLeave(); }catch(e){}     // 回大厅就把这条连接从旧房间分组里摘出来
   clearInterval(LOBBY.timer); LOBBY.list = {};
+  try{ hostMemLoad(); hostMemHint(); }catch(e){}   // 上次开的房间还在？在大厅给一个"回到那间"的入口
+  try{ hostPeerPing(); }catch(e){}                 // 顺便看看同源其它页面是不是还开着房
   setFlat(true); show('lobby'); hide('menu'); hide('net'); hide('scan'); hide('result');
   lobbySyncForm();
   mqConnect(LOBBY_TOPIC, onMq, function(){}, function(err){ if($('lobTip')) $('lobTip').textContent = err; });
@@ -5753,7 +5890,7 @@ function renderRoster(){
 function broadcastRoster(){
   assignTeamSlots();      // 每次发名单前把槽位定下来，名单里带着 slot，客端直接用
   if(NET.role !== 'host') return;
-  mqPubDup(JSON.stringify({ t:'roster', f:MYID, list:ROOM.roster, nm:nmEnc(roomTitle()), md:ROOM.mode, cap:ROOM.cap, nc:ROOM.needCode ? 1 : 0, st:ROOM.started ? 1 : 0 }), 3, 520);
+  mqPubDup(JSON.stringify({ t:'roster', f:MYID, rid:ROOM.rid, list:ROOM.roster, nm:nmEnc(roomTitle()), md:ROOM.mode, cap:ROOM.cap, nc:ROOM.needCode ? 1 : 0, st:ROOM.started ? 1 : 0 }), 3, 520);
 }
 function advertise(){
   if(NET.role !== 'host' || !ROOM.code) return;
@@ -5825,17 +5962,21 @@ function hostDropGuest(pid){
   if(changed){ renderRoster(); broadcastRoster(); advertise(); }
   return changed;
 }
-/* 房主：掉线看门狗 —— 12 秒没收到某个真人的心跳就当他已经走了 */
+/* 房主：掉线看门狗 —— 太久没收到某个真人的心跳就当他已经走了
+   以前一律 12 秒，太狠：手机锁个屏、切出去看个微信，系统会冻住 JS 十几秒，
+   回来人就被踢了（用户报的「进去了又莫名其妙退出」一半是这个）。
+   现在分两档：对局中 30 秒，房间页等人时 90 秒。 */
 function hostWatchdog(){
   if(NET.role !== 'host' || !ROOM.roster) return;
   var now = Date.now(), i, pid;
   ROOM.seen = ROOM.seen || {};
+  var lim = (ROOM.started && running && G && !G.over) ? 30000 : 90000;
   var dead = [];
   for(i=0;i<ROOM.roster.length;i++){
     pid = ROOM.roster[i].pid;
     if(ROOM.roster[i].bot || pid === MYID) continue;
     if(!ROOM.seen[pid]) ROOM.seen[pid] = now;                  // 刚进来给一次宽限
-    if(now - ROOM.seen[pid] > 12000) dead.push(pid);
+    if(now - ROOM.seen[pid] > lim) dead.push(pid);
   }
   for(i=0;i<dead.length;i++) hostDropGuest(dead[i]);
 }
@@ -6113,12 +6254,35 @@ function lobbyRejoin(){
 }
 
 /* ---------- 建房 / 加入 ---------- */
-function lobbyCreate(){
+/* forceNew=true：明确要另开一间（会先把本设备上次那间 bye 掉） */
+function lobbyCreate(forceNew){
   if(mqReadyCount() === 0 && MQ.gen === 0){ /* 还没连过，下面 mqConnect 会连 */ }
   var typed = String(($('lobCodeInput') && $('lobCodeInput').value) || '').replace(/\D/g, '').slice(0, 4);
   if(typed.length === 4) LOBCFG.code = typed;
-  var code = (LOBCFG.needCode && LOBCFG.code && LOBCFG.code.length === 4)
-    ? LOBCFG.code : String(Math.floor(1000 + Math.random() * 9000));
+  var prev = hostMemLoad();
+  hostPeerPing();                                  // 问一句同源其它页面：有人正开着房吗
+  /* ---- 同一台设备同一时刻只允许一间房 ----
+     另一个标签页/窗口正开着房时，这里直接挡住，免得大厅里同时挂着这间设备的两间房，
+     朋友不知道该进哪一间。判断靠 BroadcastChannel 的实时问答（见 SID/HOSTPEER），
+     不靠落盘时间戳：刷新之后时间戳也是新鲜的，用时间戳会把"我刚刷新"当成"别人还开着"。
+     调试/测试要开两间时在网址上加 ?multi=1。 */
+  var ESC = false;
+  try{ ESC = /[?&]multi=1/.test(location.search); }catch(e){}
+  if(!forceNew && hostPeerLive() && !ESC){
+    toast('这台设备的另一个页面正开着一间房 ' + (HOSTPEER.code || '') + '：同一时刻只能有一间，先回到那间或把它关掉');
+    if($('lobTip')) $('lobTip').textContent = '这台设备已有房间开着（另一个页面）：同一时刻只能有一间';
+    return;
+  }
+  /* ---- 刷新/重进：沿用上次的房间号，不再新建一间 ---- */
+  var resumed = false, code;
+  if(prev && prev.code && !forceNew && !ESC){
+    code = String(prev.code);
+    resumed = true;
+  } else {
+    if(prev && prev.code) hostMemByeOld(prev.code, prev.rid, true);   // 另开新房：先把旧那间从大厅摘掉
+    code = (LOBCFG.needCode && LOBCFG.code && LOBCFG.code.length === 4)
+      ? LOBCFG.code : String(Math.floor(1000 + Math.random() * 9000));
+  }
   LOBCFG.code = code;
   ROOM.nm = (String(LOBCFG.name || '').trim() || (nickName() + ' 的房间')).slice(0, 16);
   ROOM.mode = LOBCFG.mode; ROOM.cap = LOBCFG.cap; ROOM.needCode = !!LOBCFG.needCode;
@@ -6127,20 +6291,48 @@ function lobbyCreate(){
   ROOM.side = (LOBCFG.side | 0) ? 1 : 0;
   ROOM.code = code; NET.code = code; ROOM.multi = true; ROOM.via = 'mqtt';
   ROOM.started = false; ROOM.running = false;
-  ROOM.rid = 'r' + Math.random().toString(36).slice(2, 8);
+  /* 恢复时沿用同一个房间实例号（rid）：房客手上那份 rid 还能对上，
+     他们不会被当成"换了一间房"，接着在这间房等就行。 */
+  if(resumed && prev && prev.rid) ROOM.rid = String(prev.rid);
+  else ROOM.rid = 'r' + Math.random().toString(36).slice(2, 8);
   NET.role = 'host'; NET.state = 'waiting';
   ROOM.roster = [{ pid:MYID, nm:nmEnc(nickName()), team:ROOM.side, bot:false }];
+  /* 恢复同一间房时，把上次在房里的人放回名单：他们不用重新报到，
+     接着等下一局就行（一直不心跳的会在 90 秒后被看门狗清掉）。 */
+  if(resumed && prev && prev.humans && prev.humans.length){
+    for(var _hi=0;_hi<prev.humans.length && ROOM.roster.length < (ROOM.cap||10); _hi++){
+      var _h = prev.humans[_hi];
+      if(!_h || !_h.pid || String(_h.pid) === String(MYID)) continue;
+      ROOM.roster.push({ pid:String(_h.pid), nm:_h.nm || nmEnc('玩家'), team:(_h.team|0) ? 1 : 0, bot:false });
+    }
+  }
   assignTeamSlots();
   botsRebuild(false);
   roomHead();                                   // 先在「开战」按钮下面把房号亮出来
   setTimeout(showRoomUI, ROOM.needCode ? 1400 : 900);
   mqConnect([LOBBY_TOPIC, roomTopic(code)], onMq, function(){
     advertise(); broadcastRoster();
+    /* 恢复房间时，房客手上的规则可能还是我刚刷新前那份，补发一次免得两边规则不一致 */
+    try{ mqPubTo(JSON.stringify({ t:'rule', f:MYID, p: ruleSnapshot(), g:(ROOM.gear?1:0) }), roomTopic(code)); }catch(e){}
+    /* 告诉他们"房主换了个页面，但房号还是这间" —— 房客会把冻结的旧盘面收掉、回房间页等下一局 */
+    if(resumed){
+      var _rv = JSON.stringify({ t:'resume', f:MYID, rid:ROOM.rid });
+      try{ mqPubTo(_rv, roomTopic(code)); }catch(e){}
+      setTimeout(function(){ try{ mqPubTo(_rv, roomTopic(code)); }catch(e){} }, 500);
+    }
   }, function(err){ setNetStatus(err); });
   clearInterval(ROOM.hiTimer);
-  ROOM.hiTimer = setInterval(function(){ advertise(); hostWatchdog(); if(!ROOM.started) broadcastRoster(); }, 2500);
+  ROOM.hiTimer = setInterval(function(){
+    advertise(); hostWatchdog(); hostMemTouch();
+    try{ if(HOSTCH) HOSTCH.postMessage({ t:'iam', sid:SID, code:ROOM.code, rid:ROOM.rid }); }catch(e){}
+    if(!ROOM.started) broadcastRoster();
+  }, 2500);
   netHeartbeatStart();          // 房主也要跑：通道自查提示和看门狗都挂在这上面
-  setNetStatus('房间已开：' + (ROOM.needCode ? '把房间号发给朋友' : '朋友在大厅点房间名就能进'));
+  hostMemSave();
+  setNetStatus(resumed
+    ? ('已回到同一间房 ' + code + '（房号不变，朋友还在这间）')
+    : ('房间已开：' + (ROOM.needCode ? '把房间号发给朋友' : '朋友在大厅点房间名就能进')));
+  if(resumed) toast('沿用上次的房间号 ' + code + '，没有新建');
 }
 
 function lobbyJoin(code, queued){
@@ -6161,6 +6353,9 @@ function lobbyJoin(code, queued){
   ROOM.roster = [];
   ROOM.joinAt = Date.now();     // 房号不存在/房主已关房时，靠这个判超时
   ROOM.heardHost = 0;
+  ROOM._joinRetry = 0;
+  ROOM.hostPid = '';
+  ROOM.hostGoneAt = 0; clearTimeout(ROOM.hostBackT);
   showRoomUI();
   setNetStatus('正在进入房间 ' + code + ' …');
   mqConnect([LOBBY_TOPIC, roomTopic(code)], onMq, function(){
@@ -6175,8 +6370,19 @@ function lobbyJoin(code, queued){
        名单里有我、房主以为我在打、我这边什么都收不到，只能重开。
        现在改成"真的进了对局"才停：本局在打而我还没车，就一直重报。 */
     /* 打错房间号时以前会一直卡在"正在进入房间…"：那头根本没人，却永远不报错。
-       8 秒内房主一句都没回过，就认定这间不存在。 */
-    if(!ROOM.heardHost && ROOM.joinAt && Date.now() - ROOM.joinAt > 8000){
+       但也不能 8 秒就一刀切 —— 公共 broker 抖一下就会白等（用户报的"经常进不去"）。
+       现在分两段：8 秒先重连一次通道再报两轮，熬到 20 秒还没人应答才判定房间不存在。 */
+    var _waited = ROOM.joinAt ? (Date.now() - ROOM.joinAt) : 0;
+    if(!ROOM.heardHost && ROOM.joinAt && _waited > 8000 && !ROOM._joinRetry){
+      ROOM._joinRetry = 1;
+      toast('还没联系上房主，正在重连联机通道…（再等 12 秒）');
+      try{
+        mqConnect([LOBBY_TOPIC, roomTopic(ROOM.code)], onMq, function(){
+          mqPubDup(JSON.stringify({ t:'join', f:MYID, nm:nmEnc(nickName()), side:((ROOM.joinSide===0||ROOM.joinSide===1)?ROOM.joinSide:ROOM.side)|0 }), 3, 500);
+        }, function(err){ setNetStatus(err); });
+      }catch(e){}
+    }
+    if(!ROOM.heardHost && ROOM.joinAt && _waited > 20000){
       clearInterval(ROOM.joinTimer);
       try{ window.__jd = (window.__jd||0) + 1; }catch(e){}
       var _bad = ROOM.code;
@@ -6389,12 +6595,57 @@ function netHeartbeatStart(){
   }, 1200);
 }
 
+/* ---- 房主暂时离线：先等，别立刻把房客踢回主菜单 ----
+   房主刷新网址 / 手机切后台被冻住一下，我们会用同一个房号把房间恢复起来（见 HOSTMEM）；
+   房客这边如果一收到 bye 就退到主菜单，就等于"房主刷一下，全场人都被踢出去"，
+   这本身就是用户报的「进去了又莫名其妙退出」。所以先等 25 秒，等不到再回大厅。 */
+function guestHostGone(){
+  if(ROOM.hostGoneAt) return;
+  ROOM.hostGoneAt = Date.now();
+  setNetStatus('房主掉线了，正在等他回来…（同一间房，最多等 25 秒）');
+  try{ lagTip(true); }catch(e){}
+  clearTimeout(ROOM.hostBackT);
+  ROOM.hostBackT = setTimeout(function(){
+    if(!ROOM.hostGoneAt) return;
+    ROOM.hostGoneAt = 0;
+    running = false;
+    setNetStatus('房主已经离开，回大厅重新进一个房');
+    try{ if(typeof fsOff === 'function') fsOff(); }catch(e){}
+    roomReset(); hide('result'); show('menu'); setFlat(false);
+  }, 25000);
+}
+function guestHostBack(){
+  if(!ROOM.hostGoneAt) return;
+  ROOM.hostGoneAt = 0;
+  clearTimeout(ROOM.hostBackT);
+  try{ lagTip(false); }catch(e){}
+  setNetStatus('房主回来了，接着打');
+  /* 房主那边是重新起来的名单，需要重新报到一次，才会把我加回名单/盘面 */
+  try{ mqPub(JSON.stringify({ t:'join', f:MYID, nm:nmEnc(nickName()), side:((ROOM.joinSide===0||ROOM.joinSide===1)?ROOM.joinSide:ROOM.side)|0 })); }catch(e){}
+}
+
 function onRoomMsg(text){
   if(typeof text === 'string' && !mqDedupe(text)) return;   // 三台服务器重复送达的同一条
   var m;
   try{ m = JSON.parse(text); }catch(e){ return; }
   if(m.f === MYID) return;                        // 自己发的回声，忽略
   ROOM.lastMsg = Date.now();                      // 只有在收到"别人的"消息时才算房主活着
+  /* 房主回来了（任何一条房主发的房间消息都算）：把"等他回来"的状态撤掉 */
+  if(ROOM.hostGoneAt && (m.t === 'roster' || m.t === 'rule' || m.t === 'go' || m.t === 'pong'
+      || m.t === 'next' || m.t === 'again' || m.t === 'wait' || m.t === 'joinnow' || m.t === 'resume')){
+    guestHostBack();
+  }
+  /* 房主重新起来的房间：让房客退出冻结的旧盘面、回到房间页等下一局 */
+  if(m.t === 'resume' && NET.role === 'guest' && (!m.rid || !ROOM.rid || String(m.rid) === String(ROOM.rid))){
+    ROOM.hostPid = m.f || ROOM.hostPid;
+    ROOM.started = false; ROOM.running = false; running = false;
+    clearInterval(ROOM.joinTimer);
+    try{ lagTip(false); }catch(e){}
+    hide('result'); hide('paused');
+    try{ showRoomUI(); }catch(e){}
+    setNetStatus('房主把房间接回来了（房号没变），等他开下一局');
+    return;
+  }
 
   /* P2P 直连没打通时（对称 NAT / 手机网络），netSend 会退回 MQTT 房间主题；
      以前 MQTT 通路上根本没有 next/again 分支，房主发的"开下一局"到这就被静默丢了 →
@@ -6485,6 +6736,8 @@ function onRoomMsg(text){
   }
   if(m.t === 'roster' && NET.role === 'guest'){
     ROOM.multi = true; ROOM.via = 'mqtt';
+    if(m.f) ROOM.hostPid = m.f;                    // 认下"这间房的房主是谁"：以后只认他的散房消息
+    if(m.rid) ROOM.rid = String(m.rid);            // 房间实例号：用来区分"我这间"和"别的房主也在关房"
     if(m.nm) ROOM.nm = m.nm;
     if(m.md) ROOM.mode = (m.md === 'team') ? 'team' : 'ffa';
     if(m.cap) ROOM.cap = m.cap;
@@ -6546,6 +6799,7 @@ function onRoomMsg(text){
   if(m.t === 'go' && NET.role === 'guest' && m.list && m.ns === 1){ sessionReset(); }
   if(m.t === 'go' && NET.role === 'guest' && m.list){
     if(m.to && m.to !== MYID) return;
+    if(m.f) ROOM.hostPid = m.f;
     /* 排队进来的人会收到房主「上一局」的广播 go，那份名单里没有自己 ——
        以前会直接拿它开局，结果人卡在旧局的画面里、房子那边也没这台车。
        没有自己就当他还在排队，静静等下一局那份名单。 */
@@ -6592,6 +6846,7 @@ function onRoomMsg(text){
   }
   if(m.t === 'rule'){
     if(NET.role === 'guest'){
+      if(m.f) ROOM.hostPid = m.f;
       applyRules(m.p);
       if(m.g != null){ ROOM.gear = m.g ? 1 : 0; gearToggleSync(); }
     }
@@ -6718,22 +6973,42 @@ function onRoomMsg(text){
     return;
   }
   if(m.t === 'bye'){
-    /* 房主一退出，大厅里这间房必须马上消失。以前只靠 advertise 停发后 9 秒超时才对，
-       那 9 秒里列表还挂着一个点进去永远等不到人的房。 */
-    if(m.f && m.f !== MYID && (m.r === 'host' || m.r == null)){
-      var _rmd = false;
-      for(var _lk in LOBBY.list) if(LOBBY.list.hasOwnProperty(_lk) && LOBBY.list[_lk] && LOBBY.list[_lk].f === m.f){
-        delete LOBBY.list[_lk]; _rmd = true;
+    /* 收到"别人离开"的消息，要分清是三件完全不同的事：
+       ① 大厅里别人家房主关房 → 只把那间从列表里摘掉，绝不能动我自己的界面
+          （以前这里会把自己踢回主菜单：在大厅待着，别人关房，自己就"莫名其妙退出了"）；
+       ② 我房里某个房客走了 → 房主把他从名单和盘面拿掉；
+       ③ 我房里的房主掉线/刷新 → 先等他回来（同一个房号会恢复），等不到再回大厅。 */
+    if(m.f === MYID) return;
+    var _sameRoom = (m.rid && ROOM.rid) ? (String(m.rid) === String(ROOM.rid)) : null;
+    /* ① 大厅：只更新列表 */
+    if(mode !== 'net' && !ROOM.code){
+      if(m.r === 'host' || m.r == null){
+        var _rmd = false;
+        for(var _lk in LOBBY.list) if(LOBBY.list.hasOwnProperty(_lk) && LOBBY.list[_lk] && LOBBY.list[_lk].f === m.f){
+          delete LOBBY.list[_lk]; _rmd = true;
+        }
+        if(_rmd) lobbyRender();
       }
-      if(_rmd) lobbyRender();
+      return;
     }
-    if(NET.role === 'host' && m.f && m.f !== MYID){ hostDropGuest(m.f); return; }
-    /* 只有"房主"退出才算散房。以前任何一个队友退出都广播 bye，别的队友收到就以为房主跑了，
-       跟着一起退出——两台手机一台退了另一台也退，就是这个。 */
+    /* ② 我是房主：只认本房间的房客（rid 对得上；老版本没带 rid 的按同房处理） */
+    if(NET.role === 'host'){
+      if(_sameRoom === false) return;
+      if(m.f) hostDropGuest(m.f);
+      return;
+    }
+    /* ③ 我是房客：只有房主发的才算"散房"；主动关房（gone）立刻走，刷新/掉线先等 25 秒（房主会回到同一间房） */
     if(NET.role === 'guest' && (m.r === 'host' || m.r == null)){
-      running = false;
-      setNetStatus('房主已经退出房间');
-      setTimeout(function(){ roomReset(); hide('result'); show('menu'); setFlat(false); }, 600);
+      if(_sameRoom === false) return;
+      if(m.rid && ROOM.hostPid && m.f !== ROOM.hostPid) return;   // 不是我这间的房主
+      if(m.gone){
+        ROOM.hostGoneAt = 0;
+        running = false;
+        setNetStatus('房主已经把房间关掉了');
+        setTimeout(function(){ roomReset(); hide('result'); show('menu'); setFlat(false); }, 600);
+        return;
+      }
+      guestHostGone();
     }
     return;
   }
@@ -11921,6 +12196,10 @@ if($('lobCodeRoll')) $('lobCodeRoll').addEventListener('click', function(){
   sfxTap();
 });
 if($('lobCreate')) $('lobCreate').addEventListener('click', function(){ sfxTap(); lobbyCreate(); });
+/* 上次开的房间还在（刷新/重进）：用同一个房号接回来，不新建 */
+if($('lobResumeHost')) $('lobResumeHost').addEventListener('click', function(){ sfxTap(); lobbyCreate(); });
+/* 明确要另开一间：先把旧那间 bye 掉再建，保证这台设备同一时刻只有一间房 */
+if($('lobNewHost')) $('lobNewHost').addEventListener('click', function(){ sfxTap(); lobbyCreate(true); });
 if($('lobBack')) $('lobBack').addEventListener('click', function(){ sfxTap(); lobbyExit(); });
 if($('lobJoinByCode')) $('lobJoinByCode').addEventListener('click', function(){
   sfxTap();
@@ -11981,14 +12260,16 @@ $('btnNetBack').addEventListener('click', function(){
   var _isHost = (NET.role === 'host');
   try{
     if(ROOM.code){
-      var _bm = JSON.stringify({ t:'bye', f:MYID, r:(NET.role || 'guest'), rid:ROOM.rid });
-      mqPub(_bm);
+      var _bm = JSON.stringify({ t:'bye', f:MYID, r:(NET.role || 'guest'), rid:ROOM.rid, gone:(_isHost ? 1 : 0) });
+      mqPubTo(_bm, roomTopic(ROOM.code));
       if(_isHost){
         /* 房主一走，大厅里这间房必须下架。公共 broker 是 QoS0，单发经常丢，
            所以连发三次（只发大厅主题就够了，房间里的人靠房间主题那条）。 */
         mqPubTo(_bm, LOBBY_TOPIC);
         setTimeout(function(){ try{ mqPubTo(_bm, LOBBY_TOPIC); }catch(e){} }, 180);
         setTimeout(function(){ try{ mqPubTo(_bm, LOBBY_TOPIC); }catch(e){} }, 420);
+        /* 房主主动关房：清掉"上次的房间"，下次点开战直接新建 */
+        try{ hostMemClear(); }catch(e){}
       }
     }
   }catch(e){}
@@ -12972,9 +13253,12 @@ $('btnQuitGame').addEventListener('click', askQuitGame);
 function netLeaveNotice(){
   try{
     if((mode === 'net' || ROOM.multi) && NET.role === 'host' && ROOM.code){
-      var _bmsg = JSON.stringify({ t:'bye', f:MYID, r:'host', rid:ROOM.rid, nm:ROOM.nm });
-      mqPub(_bmsg);
+      /* gone:1 = 我是真的关房（不是刷新/切后台），房客收到可以直接回主菜单，不用等那 25 秒 */
+      var _bmsg = JSON.stringify({ t:'bye', f:MYID, r:'host', rid:ROOM.rid, gone:1, nm:ROOM.nm });
+      mqPubTo(_bmsg, roomTopic(ROOM.code));
       try{ mqPubTo(_bmsg, LOBBY_TOPIC); }catch(e){}
+      /* 主动关房 = 这间房不要了：把"上次的房间"记录也清掉，下次点开战是新建 */
+      try{ hostMemClear(); }catch(e){}
       setTimeout(function(){ roomReset(); }, 260);
     }
   }catch(e){}
@@ -12987,7 +13271,15 @@ function doQuitGame(){
   if(mode === 'campaign'){ campaignExit(); return; }
   keys = Object.create(null); touchFire = false;
   if(mode === 'net' || ROOM.running){
-    try{ if(ROOM.code) mqPub(JSON.stringify({ t:'bye', f:MYID, r:(NET.role||'guest') })); }catch(e){}
+    try{
+      if(ROOM.code){
+        var _qb = JSON.stringify({ t:'bye', f:MYID, r:(NET.role||'guest'), rid:ROOM.rid, gone:1 });
+        mqPubTo(_qb, roomTopic(ROOM.code));
+        if(NET.role === 'host') mqPubTo(_qb, LOBBY_TOPIC);
+      }
+    }catch(e){}
+    /* 房主从对局里直接退出 = 这间房关掉了，别把"上次的房间"一直留着 */
+    try{ if(NET.role === 'host') hostMemClear(); }catch(e){}
   }
   roomReset();
   mode = 'bot';
@@ -13070,8 +13362,9 @@ document.addEventListener('visibilitychange', function(){
 });
 window.addEventListener('pagehide', function(){
   try{ if(ROOM.code && (NET.role === 'guest' || NET.role === 'host')){
-    var _bm3 = JSON.stringify({ t:'bye', f:MYID, r:NET.role, rid:ROOM.rid });
-    mqPub(_bm3); if(NET.role === 'host') mqPubTo(_bm3, LOBBY_TOPIC);
+    /* soft:1 = 我只是刷新/切走，房号还在（房主回来还是这一间）；房客收到会先等我 25 秒 */
+    var _bm3 = JSON.stringify({ t:'bye', f:MYID, r:NET.role, rid:ROOM.rid, soft:1 });
+    mqPubTo(_bm3, roomTopic(ROOM.code)); if(NET.role === 'host') mqPubTo(_bm3, LOBBY_TOPIC);
   } }catch(e){}
 });
 
@@ -13090,6 +13383,10 @@ window.__tank = {
   /* 注意：下面（文件末尾）还有一个同名的 `net:` 门面对象，字面量里后写的会覆盖前面的，
      所以真实 NET 放在 netstate 上，别再叫 net，否则读到的永远是门面。 */
   get netstate(){ return NET; },
+  /* 调试：往"收到一条房间消息"的入口里塞一段字符串，用来复现 QoS0 丢包 / 消息乱序 / 误伤
+     （自动化测试用，不参与任何游戏逻辑） */
+  netFeed: function(text){ try{ onRoomMsg(String(text)); return 1; }catch(e){ return String(e && e.message || e); } },
+  netSend2: function(text){ try{ onNetMsg(String(text)); return 1; }catch(e){ return String(e && e.message || e); } },
   get p2p(){
     var states = {}, ice = {};
     for(var _k in P2P.pcs){
