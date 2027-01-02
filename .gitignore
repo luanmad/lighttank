@@ -14,3 +14,4 @@ lighttank/*.log
 # APK 与构建中间产物（源码与签名密钥入库，成品走分发）
 *.apk
 apk/build/
+*.idsig
